@@ -1,0 +1,514 @@
+{
+  "entities": {
+    "Workspace": {
+      "title": "Workspace",
+      "description": "Company settings and SKU pattern configuration for a CatalogLab tenant.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "maxLength": 128 },
+        "companyName": { "type": "string", "maxLength": 160 },
+        "skuPrefix": { "type": "string", "maxLength": 32 },
+        "skuPattern": { "type": "string", "maxLength": 64 },
+        "defaultCurrency": { "type": "string", "maxLength": 8 },
+        "defaultVat": { "type": "number" },
+        "logoUrl": { "type": "string", "maxLength": 150000 },
+        "contactEmail": { "type": "string", "maxLength": 160 },
+        "contactPhone": { "type": "string", "maxLength": 64 },
+        "address": { "type": "string", "maxLength": 300 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "companyName", "defaultCurrency", "defaultVat", "createdAt", "updatedAt"]
+    },
+    "Category": {
+      "title": "Category",
+      "description": "Hierarchical classification node: category, subcategory, family, subfamily, or line.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "maxLength": 128 },
+        "name": { "type": "string", "maxLength": 160 },
+        "nodeType": { "type": "string", "enum": ["category", "subcategory", "family", "subfamily", "line"] },
+        "parentId": { "type": "string", "maxLength": 128 },
+        "code": { "type": "string", "maxLength": 48 },
+        "description": { "type": "string", "maxLength": 1000 },
+        "sortOrder": { "type": "number" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "name", "nodeType", "createdAt", "updatedAt"]
+    },
+    "Brand": {
+      "title": "Brand",
+      "description": "Commercial brand linked to products and catalogs.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "maxLength": 128 },
+        "name": { "type": "string", "maxLength": 160 },
+        "description": { "type": "string", "maxLength": 2000 },
+        "country": { "type": "string", "maxLength": 100 },
+        "website": { "type": "string", "maxLength": 300 },
+        "contactEmail": { "type": "string", "maxLength": 160 },
+        "contactPhone": { "type": "string", "maxLength": 64 },
+        "logoUrl": { "type": "string", "maxLength": 150000 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "name", "createdAt", "updatedAt"]
+    },
+    "Manufacturer": {
+      "title": "Manufacturer",
+      "description": "Product manufacturer entity.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "maxLength": 128 },
+        "name": { "type": "string", "maxLength": 160 },
+        "country": { "type": "string", "maxLength": 100 },
+        "website": { "type": "string", "maxLength": 300 },
+        "contactName": { "type": "string", "maxLength": 160 },
+        "contactEmail": { "type": "string", "maxLength": 160 },
+        "contactPhone": { "type": "string", "maxLength": 64 },
+        "notes": { "type": "string", "maxLength": 2000 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "name", "createdAt", "updatedAt"]
+    },
+    "Product": {
+      "title": "Product",
+      "description": "Full commercial product record with identification, classification, technical specs, pricing, media, and variants.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "maxLength": 128 },
+        "name": { "type": "string", "maxLength": 200 },
+        "shortDescription": { "type": "string", "maxLength": 500 },
+        "longDescription": { "type": "string", "maxLength": 5000 },
+        "internalRef": { "type": "string", "maxLength": 80 },
+        "sku": { "type": "string", "maxLength": 80 },
+        "ean13": { "type": "string", "maxLength": 20 },
+        "isTestBarcode": { "type": "boolean" },
+        "sourcingType": { "type": "string", "enum": ["own", "purchased"] },
+        "brandId": { "type": "string", "maxLength": 128 },
+        "manufacturerId": { "type": "string", "maxLength": 128 },
+        "model": { "type": "string", "maxLength": 120 },
+        "productType": { "type": "string", "maxLength": 100 },
+        "status": { "type": "string", "enum": ["active", "inactive", "discontinued", "archived"] },
+        "categoryId": { "type": "string", "maxLength": 128 },
+        "subcategoryId": { "type": "string", "maxLength": 128 },
+        "familyId": { "type": "string", "maxLength": 128 },
+        "subfamilyId": { "type": "string", "maxLength": 128 },
+        "lineId": { "type": "string", "maxLength": 128 },
+        "material": { "type": "string", "maxLength": 200 },
+        "composition": { "type": "string", "maxLength": 400 },
+        "color": { "type": "string", "maxLength": 80 },
+        "size": { "type": "string", "maxLength": 80 },
+        "weight": { "type": "string", "maxLength": 64 },
+        "dimensions": { "type": "string", "maxLength": 120 },
+        "unitOfMeasure": { "type": "string", "maxLength": 32 },
+        "technicalFeatures": { "type": "string", "maxLength": 3000 },
+        "specifications": { "type": "array" },
+        "originCountry": { "type": "string", "maxLength": 100 },
+        "manufacturingCountry": { "type": "string", "maxLength": 100 },
+        "warranty": { "type": "string", "maxLength": 160 },
+        "notes": { "type": "string", "maxLength": 2000 },
+        "costPrice": { "type": "number" },
+        "salePrice": { "type": "number" },
+        "vatRate": { "type": "number" },
+        "marginPct": { "type": "number" },
+        "markupPct": { "type": "number" },
+        "discountPct": { "type": "number" },
+        "currency": { "type": "string", "maxLength": 8 },
+        "salesUnit": { "type": "string", "maxLength": 48 },
+        "volumePrices": { "type": "array" },
+        "commercialStatus": { "type": "string", "maxLength": 64 },
+        "mainImageUrl": { "type": "string", "maxLength": 250000 },
+        "galleryUrls": { "type": "array" },
+        "attachments": { "type": "array" },
+        "variants": { "type": "array" },
+        "updatedByEmail": { "type": "string", "maxLength": 160 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "name", "status", "salePrice", "currency", "createdAt", "updatedAt"]
+    },
+    "Supplier": {
+      "title": "Supplier",
+      "description": "Commercial supplier entity with fiscal and trade conditions.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "maxLength": 128 },
+        "tradeName": { "type": "string", "maxLength": 180 },
+        "legalName": { "type": "string", "maxLength": 200 },
+        "taxId": { "type": "string", "maxLength": 48 },
+        "supplierCode": { "type": "string", "maxLength": 48 },
+        "country": { "type": "string", "maxLength": 100 },
+        "province": { "type": "string", "maxLength": 100 },
+        "city": { "type": "string", "maxLength": 100 },
+        "address": { "type": "string", "maxLength": 300 },
+        "phone": { "type": "string", "maxLength": 64 },
+        "email": { "type": "string", "maxLength": 160 },
+        "website": { "type": "string", "maxLength": 300 },
+        "contactName": { "type": "string", "maxLength": 160 },
+        "contactRole": { "type": "string", "maxLength": 120 },
+        "supplierType": { "type": "string", "enum": ["manufacturer", "wholesaler", "importer", "distributor"] },
+        "purchaseCurrency": { "type": "string", "maxLength": 8 },
+        "paymentTerms": { "type": "string", "maxLength": 160 },
+        "deliveryDays": { "type": "number" },
+        "minOrderAmount": { "type": "number" },
+        "discountPct": { "type": "number" },
+        "shippingCost": { "type": "number" },
+        "incoterms": { "type": "string", "maxLength": 32 },
+        "notes": { "type": "string", "maxLength": 2000 },
+        "status": { "type": "string", "enum": ["active", "inactive", "archived"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "tradeName", "supplierType", "status", "createdAt", "updatedAt"]
+    },
+    "ProductSupplier": {
+      "title": "ProductSupplier",
+      "description": "Many-to-many link between products and suppliers with purchase pricing and history.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "maxLength": 128 },
+        "productId": { "type": "string", "maxLength": 128 },
+        "supplierId": { "type": "string", "maxLength": 128 },
+        "isPrimary": { "type": "boolean" },
+        "supplierRef": { "type": "string", "maxLength": 80 },
+        "purchasePrice": { "type": "number" },
+        "discountPct": { "type": "number" },
+        "minOrderQty": { "type": "number" },
+        "deliveryDays": { "type": "number" },
+        "priceUpdatedAt": { "type": "string", "maxLength": 64 },
+        "priceHistory": { "type": "array" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "productId", "supplierId", "isPrimary", "purchasePrice", "createdAt", "updatedAt"]
+    },
+    "Seller": {
+      "title": "Seller",
+      "description": "Commercial sales representative assigned to territories, clients, stores, and distributors.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "maxLength": 128 },
+        "sellerCode": { "type": "string", "maxLength": 48 },
+        "firstName": { "type": "string", "maxLength": 100 },
+        "lastName": { "type": "string", "maxLength": 120 },
+        "email": { "type": "string", "maxLength": 160 },
+        "phone": { "type": "string", "maxLength": 64 },
+        "commercialZone": { "type": "string", "maxLength": 120 },
+        "provinces": { "type": "array" },
+        "territories": { "type": "array" },
+        "status": { "type": "string", "enum": ["active", "inactive"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "sellerCode", "firstName", "lastName", "status", "createdAt", "updatedAt"]
+    },
+    "ClientGroup": {
+      "title": "ClientGroup",
+      "description": "Customer segmentation group with assigned tariff and discount.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "maxLength": 128 },
+        "name": { "type": "string", "maxLength": 160 },
+        "groupType": { "type": "string", "enum": ["sector", "size", "location", "volume", "stores", "distributors"] },
+        "description": { "type": "string", "maxLength": 1000 },
+        "tariffId": { "type": "string", "maxLength": 128 },
+        "discountPct": { "type": "number" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "name", "groupType", "createdAt", "updatedAt"]
+    },
+    "Client": {
+      "title": "Client",
+      "description": "Commercial client profile with fiscal, contact, tariff, and seller assignment.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "maxLength": 128 },
+        "clientCode": { "type": "string", "maxLength": 48 },
+        "legalName": { "type": "string", "maxLength": 200 },
+        "tradeName": { "type": "string", "maxLength": 180 },
+        "taxId": { "type": "string", "maxLength": 48 },
+        "fiscalAddress": { "type": "string", "maxLength": 300 },
+        "commercialAddress": { "type": "string", "maxLength": 300 },
+        "country": { "type": "string", "maxLength": 100 },
+        "province": { "type": "string", "maxLength": 100 },
+        "city": { "type": "string", "maxLength": 100 },
+        "phone": { "type": "string", "maxLength": 64 },
+        "email": { "type": "string", "maxLength": 160 },
+        "website": { "type": "string", "maxLength": 300 },
+        "contactName": { "type": "string", "maxLength": 160 },
+        "clientType": { "type": "string", "maxLength": 80 },
+        "businessActivity": { "type": "string", "maxLength": 160 },
+        "paymentTerms": { "type": "string", "maxLength": 160 },
+        "commercialConditions": { "type": "string", "maxLength": 500 },
+        "tariffId": { "type": "string", "maxLength": 128 },
+        "groupId": { "type": "string", "maxLength": 128 },
+        "discountPct": { "type": "number" },
+        "sellerId": { "type": "string", "maxLength": 128 },
+        "notes": { "type": "string", "maxLength": 2000 },
+        "status": { "type": "string", "enum": ["active", "inactive", "archived"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "tradeName", "status", "createdAt", "updatedAt"]
+    },
+    "Store": {
+      "title": "Store",
+      "description": "Physical store or commercial establishment linked to chains and sellers.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "maxLength": 128 },
+        "tradeName": { "type": "string", "maxLength": 180 },
+        "address": { "type": "string", "maxLength": 300 },
+        "city": { "type": "string", "maxLength": 100 },
+        "province": { "type": "string", "maxLength": 100 },
+        "country": { "type": "string", "maxLength": 100 },
+        "phone": { "type": "string", "maxLength": 64 },
+        "email": { "type": "string", "maxLength": 160 },
+        "openingHours": { "type": "string", "maxLength": 160 },
+        "storeType": { "type": "string", "maxLength": 80 },
+        "parentCompany": { "type": "string", "maxLength": 180 },
+        "commercialGroup": { "type": "string", "maxLength": 160 },
+        "chainName": { "type": "string", "maxLength": 160 },
+        "sellerId": { "type": "string", "maxLength": 128 },
+        "groupId": { "type": "string", "maxLength": 128 },
+        "status": { "type": "string", "enum": ["active", "inactive", "archived"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "tradeName", "status", "createdAt", "updatedAt"]
+    },
+    "Distributor": {
+      "title": "Distributor",
+      "description": "Territorial distributor with assigned brands, products, zones, and conditions.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "maxLength": 128 },
+        "tradeName": { "type": "string", "maxLength": 180 },
+        "legalName": { "type": "string", "maxLength": 200 },
+        "taxId": { "type": "string", "maxLength": 48 },
+        "contactName": { "type": "string", "maxLength": 160 },
+        "email": { "type": "string", "maxLength": 160 },
+        "phone": { "type": "string", "maxLength": 64 },
+        "distributionZones": { "type": "array" },
+        "countries": { "type": "array" },
+        "geographicCoverage": { "type": "string", "maxLength": 500 },
+        "brandIds": { "type": "array" },
+        "productIds": { "type": "array" },
+        "discountPct": { "type": "number" },
+        "commercialConditions": { "type": "string", "maxLength": 1000 },
+        "tariffId": { "type": "string", "maxLength": 128 },
+        "sellerId": { "type": "string", "maxLength": 128 },
+        "status": { "type": "string", "enum": ["active", "inactive", "archived"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "tradeName", "status", "createdAt", "updatedAt"]
+    },
+    "Tariff": {
+      "title": "Tariff",
+      "description": "Commercial pricing tariff with overrides, validity dates, and history.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "maxLength": 128 },
+        "name": { "type": "string", "maxLength": 160 },
+        "tariffType": { "type": "string", "enum": ["general", "distributors", "stores", "client_group", "client_specific"] },
+        "currency": { "type": "string", "maxLength": 8 },
+        "discountPct": { "type": "number" },
+        "minPriceFloor": { "type": "number" },
+        "validFrom": { "type": "string", "maxLength": 32 },
+        "validTo": { "type": "string", "maxLength": 32 },
+        "targetClientId": { "type": "string", "maxLength": 128 },
+        "targetGroupId": { "type": "string", "maxLength": 128 },
+        "priceOverrides": { "type": "array" },
+        "history": { "type": "array" },
+        "active": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "name", "tariffType", "currency", "active", "createdAt", "updatedAt"]
+    },
+    "CatalogDocument": {
+      "title": "CatalogDocument",
+      "description": "Multimedia and technical documentation linked to products, suppliers, or brands.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "maxLength": 128 },
+        "title": { "type": "string", "maxLength": 180 },
+        "docType": { "type": "string", "enum": ["photo", "datasheet", "catalog_pdf", "certificate", "manual", "supplier_doc"] },
+        "entityType": { "type": "string", "enum": ["product", "supplier", "brand", "general"] },
+        "entityId": { "type": "string", "maxLength": 128 },
+        "fileName": { "type": "string", "maxLength": 200 },
+        "mimeType": { "type": "string", "maxLength": 120 },
+        "sizeBytes": { "type": "number" },
+        "dataUrl": { "type": "string", "maxLength": 750000 },
+        "notes": { "type": "string", "maxLength": 1000 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "title", "docType", "entityType", "fileName", "createdAt", "updatedAt"]
+    },
+    "SavedFilter": {
+      "title": "SavedFilter",
+      "description": "User-saved global search and filter preset.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "maxLength": 128 },
+        "name": { "type": "string", "maxLength": 120 },
+        "module": { "type": "string", "maxLength": 64 },
+        "criteria": { "type": "object" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "name", "module", "createdAt", "updatedAt"]
+    },
+    "AuditLog": {
+      "title": "AuditLog",
+      "description": "Modification audit trail tracking who changed what and when.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "maxLength": 128 },
+        "entityType": { "type": "string", "maxLength": 64 },
+        "entityId": { "type": "string", "maxLength": 128 },
+        "entityName": { "type": "string", "maxLength": 200 },
+        "action": { "type": "string", "enum": ["create", "update", "delete", "archive", "bulk_update", "import", "publish"] },
+        "summary": { "type": "string", "maxLength": 500 },
+        "userEmail": { "type": "string", "maxLength": 160 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "entityType", "entityName", "action", "summary", "userEmail", "createdAt"]
+    },
+    "DigitalCatalog": {
+      "title": "DigitalCatalog",
+      "description": "Digital catalog builder configuration with template, sections, branding, and field visibility.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "maxLength": 128 },
+        "name": { "type": "string", "maxLength": 180 },
+        "slug": { "type": "string", "maxLength": 120, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "description": { "type": "string", "maxLength": 1500 },
+        "catalogType": { "type": "string", "enum": ["season", "campaign", "collection", "general"] },
+        "template": { "type": "string", "enum": ["editorial", "minimalist", "premium", "modern", "commercial", "magazine", "ecommerce"] },
+        "published": { "type": "boolean" },
+        "coverTitle": { "type": "string", "maxLength": 200 },
+        "coverSubtitle": { "type": "string", "maxLength": 400 },
+        "coverImageUrl": { "type": "string", "maxLength": 250000 },
+        "companyPresentation": { "type": "string", "maxLength": 2500 },
+        "contactInfo": { "type": "string", "maxLength": 1000 },
+        "commercialTerms": { "type": "string", "maxLength": 1500 },
+        "branding": { "type": "object" },
+        "visibleFields": { "type": "object" },
+        "sections": { "type": "array" },
+        "tariffId": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "name", "slug", "template", "published", "createdAt", "updatedAt"]
+    },
+    "PublicCatalog": {
+      "title": "PublicCatalog",
+      "description": "Published public catalog snapshot accessible without authentication via its unique slug.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "maxLength": 128 },
+        "catalogId": { "type": "string", "maxLength": 128 },
+        "slug": { "type": "string", "maxLength": 120, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "name": { "type": "string", "maxLength": 180 },
+        "description": { "type": "string", "maxLength": 1500 },
+        "catalogType": { "type": "string", "enum": ["season", "campaign", "collection", "general"] },
+        "template": { "type": "string", "enum": ["editorial", "minimalist", "premium", "modern", "commercial", "magazine", "ecommerce"] },
+        "published": { "type": "boolean" },
+        "coverTitle": { "type": "string", "maxLength": 200 },
+        "coverSubtitle": { "type": "string", "maxLength": 400 },
+        "coverImageUrl": { "type": "string", "maxLength": 250000 },
+        "companyPresentation": { "type": "string", "maxLength": 2500 },
+        "contactInfo": { "type": "string", "maxLength": 1000 },
+        "commercialTerms": { "type": "string", "maxLength": 1500 },
+        "branding": { "type": "object" },
+        "visibleFields": { "type": "object" },
+        "sections": { "type": "array" },
+        "items": { "type": "array" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "catalogId", "slug", "name", "template", "published", "createdAt", "updatedAt"]
+    }
+  },
+  "firestore": {
+    "/workspaces/{workspaceId}": {
+      "schema": { "$ref": "#/entities/Workspace" },
+      "description": "Company configuration and SKU rules per user workspace."
+    },
+    "/categories/{categoryId}": {
+      "schema": { "$ref": "#/entities/Category" },
+      "description": "Hierarchical product classification nodes."
+    },
+    "/brands/{brandId}": {
+      "schema": { "$ref": "#/entities/Brand" },
+      "description": "Commercial brands."
+    },
+    "/manufacturers/{manufacturerId}": {
+      "schema": { "$ref": "#/entities/Manufacturer" },
+      "description": "Product manufacturers."
+    },
+    "/products/{productId}": {
+      "schema": { "$ref": "#/entities/Product" },
+      "description": "Master commercial product catalog."
+    },
+    "/suppliers/{supplierId}": {
+      "schema": { "$ref": "#/entities/Supplier" },
+      "description": "Commercial suppliers."
+    },
+    "/productSuppliers/{linkId}": {
+      "schema": { "$ref": "#/entities/ProductSupplier" },
+      "description": "Product-supplier associations and purchase price history."
+    },
+    "/sellers/{sellerId}": {
+      "schema": { "$ref": "#/entities/Seller" },
+      "description": "Sales representatives."
+    },
+    "/clientGroups/{groupId}": {
+      "schema": { "$ref": "#/entities/ClientGroup" },
+      "description": "Customer segments and commercial groups."
+    },
+    "/clients/{clientId}": {
+      "schema": { "$ref": "#/entities/Client" },
+      "description": "Commercial client accounts."
+    },
+    "/stores/{storeId}": {
+      "schema": { "$ref": "#/entities/Store" },
+      "description": "Retail stores and establishments."
+    },
+    "/distributors/{distributorId}": {
+      "schema": { "$ref": "#/entities/Distributor" },
+      "description": "Regional and national distributors."
+    },
+    "/tariffs/{tariffId}": {
+      "schema": { "$ref": "#/entities/Tariff" },
+      "description": "Pricing tariffs and discounts."
+    },
+    "/documents/{docId}": {
+      "schema": { "$ref": "#/entities/CatalogDocument" },
+      "description": "Technical sheets, manuals, certificates, and media assets."
+    },
+    "/savedFilters/{filterId}": {
+      "schema": { "$ref": "#/entities/SavedFilter" },
+      "description": "Saved search and filter presets."
+    },
+    "/auditLogs/{logId}": {
+      "schema": { "$ref": "#/entities/AuditLog" },
+      "description": "Audit trail of commercial data changes."
+    },
+    "/digitalCatalogs/{catalogId}": {
+      "schema": { "$ref": "#/entities/DigitalCatalog" },
+      "description": "Digital catalog builder drafts and configurations."
+    },
+    "/publicCatalogs/{slug}": {
+      "schema": { "$ref": "#/entities/PublicCatalog" },
+      "description": "Published digital catalog snapshots readable publicly via unique slug."
+    }
+  }
+}

@@ -1,0 +1,759 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Pillar 1 / Global Safety Net: Default Deny
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // Shared Hardened Primitives
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isSignedIn() {
+      return request.auth != null && ('email_verified' in request.auth.token) && request.auth.token.email_verified == true;
+    }
+
+    function isOptString(data, key, maxLen) {
+      return !(key in data) || (data[key] is string && data[key].size() <= maxLen);
+    }
+
+    function isOptNumber(data, key) {
+      return !(key in data) || (data[key] is number);
+    }
+
+    function isOptBool(data, key) {
+      return !(key in data) || (data[key] is bool);
+    }
+
+    function isOptStringList(data, key, maxItems) {
+      return !(key in data) || (data[key] is list && data[key].size() <= maxItems && (data[key].size() == 0 || data[key][0] is string));
+    }
+
+    function isOptMapList(data, key, maxItems) {
+      return !(key in data) || (data[key] is list && data[key].size() <= maxItems && (data[key].size() == 0 || data[key][0] is map));
+    }
+
+    function isOptMap(data, key) {
+      return !(key in data) || (data[key] is map);
+    }
+
+    // Entity Validators
+    function isValidWorkspace(data) {
+      return data.keys().hasAll(['ownerId', 'companyName', 'defaultCurrency', 'defaultVat', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['ownerId', 'companyName', 'skuPrefix', 'skuPattern', 'defaultCurrency', 'defaultVat', 'logoUrl', 'contactEmail', 'contactPhone', 'address', 'createdAt', 'updatedAt'])
+        && data.ownerId is string && data.ownerId.size() <= 128 && data.ownerId == request.auth.uid
+        && data.companyName is string && data.companyName.size() >= 1 && data.companyName.size() <= 160
+        && data.defaultCurrency is string && data.defaultCurrency.size() >= 1 && data.defaultCurrency.size() <= 8
+        && data.defaultVat is number && data.defaultVat >= 0 && data.defaultVat <= 100
+        && isOptString(data, 'skuPrefix', 32)
+        && isOptString(data, 'skuPattern', 64)
+        && isOptString(data, 'logoUrl', 150000)
+        && isOptString(data, 'contactEmail', 160)
+        && isOptString(data, 'contactPhone', 64)
+        && isOptString(data, 'address', 300)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidCategory(data) {
+      return data.keys().hasAll(['ownerId', 'name', 'nodeType', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['ownerId', 'name', 'nodeType', 'parentId', 'code', 'description', 'sortOrder', 'createdAt', 'updatedAt'])
+        && data.ownerId is string && data.ownerId.size() <= 128 && data.ownerId == request.auth.uid
+        && data.name is string && data.name.size() >= 1 && data.name.size() <= 160
+        && data.nodeType in ['category', 'subcategory', 'family', 'subfamily', 'line']
+        && isOptString(data, 'parentId', 128)
+        && isOptString(data, 'code', 48)
+        && isOptString(data, 'description', 1000)
+        && isOptNumber(data, 'sortOrder')
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidBrand(data) {
+      return data.keys().hasAll(['ownerId', 'name', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['ownerId', 'name', 'description', 'country', 'website', 'contactEmail', 'contactPhone', 'logoUrl', 'createdAt', 'updatedAt'])
+        && data.ownerId is string && data.ownerId.size() <= 128 && data.ownerId == request.auth.uid
+        && data.name is string && data.name.size() >= 1 && data.name.size() <= 160
+        && isOptString(data, 'description', 2000)
+        && isOptString(data, 'country', 100)
+        && isOptString(data, 'website', 300)
+        && isOptString(data, 'contactEmail', 160)
+        && isOptString(data, 'contactPhone', 64)
+        && isOptString(data, 'logoUrl', 150000)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidManufacturer(data) {
+      return data.keys().hasAll(['ownerId', 'name', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['ownerId', 'name', 'country', 'website', 'contactName', 'contactEmail', 'contactPhone', 'notes', 'createdAt', 'updatedAt'])
+        && data.ownerId is string && data.ownerId.size() <= 128 && data.ownerId == request.auth.uid
+        && data.name is string && data.name.size() >= 1 && data.name.size() <= 160
+        && isOptString(data, 'country', 100)
+        && isOptString(data, 'website', 300)
+        && isOptString(data, 'contactName', 160)
+        && isOptString(data, 'contactEmail', 160)
+        && isOptString(data, 'contactPhone', 64)
+        && isOptString(data, 'notes', 2000)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidProduct(data) {
+      return data.keys().hasAll(['ownerId', 'name', 'status', 'salePrice', 'currency', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly([
+          'ownerId', 'name', 'shortDescription', 'longDescription', 'internalRef', 'sku', 'ean13',
+          'isTestBarcode', 'sourcingType', 'brandId', 'manufacturerId', 'model', 'productType', 'status',
+          'categoryId', 'subcategoryId', 'familyId', 'subfamilyId', 'lineId',
+          'material', 'composition', 'color', 'size', 'weight', 'dimensions', 'unitOfMeasure',
+          'technicalFeatures', 'specifications', 'originCountry', 'manufacturingCountry', 'warranty', 'notes',
+          'costPrice', 'salePrice', 'vatRate', 'marginPct', 'markupPct', 'discountPct', 'currency',
+          'salesUnit', 'volumePrices', 'commercialStatus',
+          'mainImageUrl', 'galleryUrls', 'attachments', 'variants', 'updatedByEmail',
+          'createdAt', 'updatedAt'
+        ])
+        && data.ownerId is string && data.ownerId.size() <= 128 && data.ownerId == request.auth.uid
+        && data.name is string && data.name.size() >= 1 && data.name.size() <= 200
+        && data.status in ['active', 'inactive', 'discontinued', 'archived']
+        && (!('sourcingType' in data) || data.sourcingType in ['own', 'purchased'])
+        && data.salePrice is number && data.salePrice >= 0
+        && data.currency is string && data.currency.size() >= 1 && data.currency.size() <= 8
+        && isOptString(data, 'shortDescription', 500)
+        && isOptString(data, 'longDescription', 5000)
+        && isOptString(data, 'internalRef', 80)
+        && isOptString(data, 'sku', 80)
+        && isOptString(data, 'ean13', 20)
+        && isOptBool(data, 'isTestBarcode')
+        && isOptString(data, 'brandId', 128)
+        && isOptString(data, 'manufacturerId', 128)
+        && isOptString(data, 'model', 120)
+        && isOptString(data, 'productType', 100)
+        && isOptString(data, 'categoryId', 128)
+        && isOptString(data, 'subcategoryId', 128)
+        && isOptString(data, 'familyId', 128)
+        && isOptString(data, 'subfamilyId', 128)
+        && isOptString(data, 'lineId', 128)
+        && isOptString(data, 'material', 200)
+        && isOptString(data, 'composition', 400)
+        && isOptString(data, 'color', 80)
+        && isOptString(data, 'size', 80)
+        && isOptString(data, 'weight', 64)
+        && isOptString(data, 'dimensions', 120)
+        && isOptString(data, 'unitOfMeasure', 32)
+        && isOptString(data, 'technicalFeatures', 3000)
+        && isOptMapList(data, 'specifications', 40)
+        && isOptString(data, 'originCountry', 100)
+        && isOptString(data, 'manufacturingCountry', 100)
+        && isOptString(data, 'warranty', 160)
+        && isOptString(data, 'notes', 2000)
+        && isOptNumber(data, 'costPrice')
+        && isOptNumber(data, 'vatRate')
+        && isOptNumber(data, 'marginPct')
+        && isOptNumber(data, 'markupPct')
+        && isOptNumber(data, 'discountPct')
+        && isOptString(data, 'salesUnit', 48)
+        && isOptMapList(data, 'volumePrices', 10)
+        && isOptString(data, 'commercialStatus', 64)
+        && isOptString(data, 'mainImageUrl', 250000)
+        && isOptStringList(data, 'galleryUrls', 10)
+        && isOptMapList(data, 'attachments', 15)
+        && isOptMapList(data, 'variants', 30)
+        && isOptString(data, 'updatedByEmail', 160)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidSupplier(data) {
+      return data.keys().hasAll(['ownerId', 'tradeName', 'supplierType', 'status', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly([
+          'ownerId', 'tradeName', 'legalName', 'taxId', 'supplierCode', 'country', 'province', 'city',
+          'address', 'phone', 'email', 'website', 'contactName', 'contactRole', 'supplierType',
+          'purchaseCurrency', 'paymentTerms', 'deliveryDays', 'minOrderAmount', 'discountPct',
+          'shippingCost', 'incoterms', 'notes', 'status', 'createdAt', 'updatedAt'
+        ])
+        && data.ownerId is string && data.ownerId.size() <= 128 && data.ownerId == request.auth.uid
+        && data.tradeName is string && data.tradeName.size() >= 1 && data.tradeName.size() <= 180
+        && data.supplierType in ['manufacturer', 'wholesaler', 'importer', 'distributor']
+        && data.status in ['active', 'inactive', 'archived']
+        && isOptString(data, 'legalName', 200)
+        && isOptString(data, 'taxId', 48)
+        && isOptString(data, 'supplierCode', 48)
+        && isOptString(data, 'country', 100)
+        && isOptString(data, 'province', 100)
+        && isOptString(data, 'city', 100)
+        && isOptString(data, 'address', 300)
+        && isOptString(data, 'phone', 64)
+        && isOptString(data, 'email', 160)
+        && isOptString(data, 'website', 300)
+        && isOptString(data, 'contactName', 160)
+        && isOptString(data, 'contactRole', 120)
+        && isOptString(data, 'purchaseCurrency', 8)
+        && isOptString(data, 'paymentTerms', 160)
+        && isOptNumber(data, 'deliveryDays')
+        && isOptNumber(data, 'minOrderAmount')
+        && isOptNumber(data, 'discountPct')
+        && isOptNumber(data, 'shippingCost')
+        && isOptString(data, 'incoterms', 32)
+        && isOptString(data, 'notes', 2000)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidProductSupplier(data) {
+      return data.keys().hasAll(['ownerId', 'productId', 'supplierId', 'isPrimary', 'purchasePrice', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly([
+          'ownerId', 'productId', 'supplierId', 'isPrimary', 'supplierRef', 'purchasePrice',
+          'discountPct', 'minOrderQty', 'deliveryDays', 'priceUpdatedAt', 'priceHistory', 'createdAt', 'updatedAt'
+        ])
+        && data.ownerId is string && data.ownerId.size() <= 128 && data.ownerId == request.auth.uid
+        && data.productId is string && isValidId(data.productId)
+        && data.supplierId is string && isValidId(data.supplierId)
+        && data.isPrimary is bool
+        && data.purchasePrice is number && data.purchasePrice >= 0
+        && isOptString(data, 'supplierRef', 80)
+        && isOptNumber(data, 'discountPct')
+        && isOptNumber(data, 'minOrderQty')
+        && isOptNumber(data, 'deliveryDays')
+        && isOptString(data, 'priceUpdatedAt', 64)
+        && isOptMapList(data, 'priceHistory', 20)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidSeller(data) {
+      return data.keys().hasAll(['ownerId', 'sellerCode', 'firstName', 'lastName', 'status', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly([
+          'ownerId', 'sellerCode', 'firstName', 'lastName', 'email', 'phone',
+          'commercialZone', 'provinces', 'territories', 'status', 'createdAt', 'updatedAt'
+        ])
+        && data.ownerId is string && data.ownerId.size() <= 128 && data.ownerId == request.auth.uid
+        && data.sellerCode is string && data.sellerCode.size() >= 1 && data.sellerCode.size() <= 48
+        && data.firstName is string && data.firstName.size() >= 1 && data.firstName.size() <= 100
+        && data.lastName is string && data.lastName.size() >= 1 && data.lastName.size() <= 120
+        && data.status in ['active', 'inactive']
+        && isOptString(data, 'email', 160)
+        && isOptString(data, 'phone', 64)
+        && isOptString(data, 'commercialZone', 120)
+        && isOptStringList(data, 'provinces', 25)
+        && isOptStringList(data, 'territories', 25)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidClientGroup(data) {
+      return data.keys().hasAll(['ownerId', 'name', 'groupType', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['ownerId', 'name', 'groupType', 'description', 'tariffId', 'discountPct', 'createdAt', 'updatedAt'])
+        && data.ownerId is string && data.ownerId.size() <= 128 && data.ownerId == request.auth.uid
+        && data.name is string && data.name.size() >= 1 && data.name.size() <= 160
+        && data.groupType in ['sector', 'size', 'location', 'volume', 'stores', 'distributors']
+        && isOptString(data, 'description', 1000)
+        && isOptString(data, 'tariffId', 128)
+        && isOptNumber(data, 'discountPct')
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidClient(data) {
+      return data.keys().hasAll(['ownerId', 'tradeName', 'status', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly([
+          'ownerId', 'clientCode', 'legalName', 'tradeName', 'taxId', 'fiscalAddress', 'commercialAddress',
+          'country', 'province', 'city', 'phone', 'email', 'website', 'contactName', 'clientType',
+          'businessActivity', 'paymentTerms', 'commercialConditions', 'tariffId', 'groupId',
+          'discountPct', 'sellerId', 'notes', 'status', 'createdAt', 'updatedAt'
+        ])
+        && data.ownerId is string && data.ownerId.size() <= 128 && data.ownerId == request.auth.uid
+        && data.tradeName is string && data.tradeName.size() >= 1 && data.tradeName.size() <= 180
+        && data.status in ['active', 'inactive', 'archived']
+        && isOptString(data, 'clientCode', 48)
+        && isOptString(data, 'legalName', 200)
+        && isOptString(data, 'taxId', 48)
+        && isOptString(data, 'fiscalAddress', 300)
+        && isOptString(data, 'commercialAddress', 300)
+        && isOptString(data, 'country', 100)
+        && isOptString(data, 'province', 100)
+        && isOptString(data, 'city', 100)
+        && isOptString(data, 'phone', 64)
+        && isOptString(data, 'email', 160)
+        && isOptString(data, 'website', 300)
+        && isOptString(data, 'contactName', 160)
+        && isOptString(data, 'clientType', 80)
+        && isOptString(data, 'businessActivity', 160)
+        && isOptString(data, 'paymentTerms', 160)
+        && isOptString(data, 'commercialConditions', 500)
+        && isOptString(data, 'tariffId', 128)
+        && isOptString(data, 'groupId', 128)
+        && isOptNumber(data, 'discountPct')
+        && isOptString(data, 'sellerId', 128)
+        && isOptString(data, 'notes', 2000)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidStore(data) {
+      return data.keys().hasAll(['ownerId', 'tradeName', 'status', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly([
+          'ownerId', 'tradeName', 'address', 'city', 'province', 'country', 'phone', 'email',
+          'openingHours', 'storeType', 'parentCompany', 'commercialGroup', 'chainName',
+          'sellerId', 'groupId', 'status', 'createdAt', 'updatedAt'
+        ])
+        && data.ownerId is string && data.ownerId.size() <= 128 && data.ownerId == request.auth.uid
+        && data.tradeName is string && data.tradeName.size() >= 1 && data.tradeName.size() <= 180
+        && data.status in ['active', 'inactive', 'archived']
+        && isOptString(data, 'address', 300)
+        && isOptString(data, 'city', 100)
+        && isOptString(data, 'province', 100)
+        && isOptString(data, 'country', 100)
+        && isOptString(data, 'phone', 64)
+        && isOptString(data, 'email', 160)
+        && isOptString(data, 'openingHours', 160)
+        && isOptString(data, 'storeType', 80)
+        && isOptString(data, 'parentCompany', 180)
+        && isOptString(data, 'commercialGroup', 160)
+        && isOptString(data, 'chainName', 160)
+        && isOptString(data, 'sellerId', 128)
+        && isOptString(data, 'groupId', 128)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidDistributor(data) {
+      return data.keys().hasAll(['ownerId', 'tradeName', 'status', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly([
+          'ownerId', 'tradeName', 'legalName', 'taxId', 'contactName', 'email', 'phone',
+          'distributionZones', 'countries', 'geographicCoverage', 'brandIds', 'productIds',
+          'discountPct', 'commercialConditions', 'tariffId', 'sellerId', 'status', 'createdAt', 'updatedAt'
+        ])
+        && data.ownerId is string && data.ownerId.size() <= 128 && data.ownerId == request.auth.uid
+        && data.tradeName is string && data.tradeName.size() >= 1 && data.tradeName.size() <= 180
+        && data.status in ['active', 'inactive', 'archived']
+        && isOptString(data, 'legalName', 200)
+        && isOptString(data, 'taxId', 48)
+        && isOptString(data, 'contactName', 160)
+        && isOptString(data, 'email', 160)
+        && isOptString(data, 'phone', 64)
+        && isOptStringList(data, 'distributionZones', 30)
+        && isOptStringList(data, 'countries', 30)
+        && isOptString(data, 'geographicCoverage', 500)
+        && isOptStringList(data, 'brandIds', 40)
+        && isOptStringList(data, 'productIds', 80)
+        && isOptNumber(data, 'discountPct')
+        && isOptString(data, 'commercialConditions', 1000)
+        && isOptString(data, 'tariffId', 128)
+        && isOptString(data, 'sellerId', 128)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidTariff(data) {
+      return data.keys().hasAll(['ownerId', 'name', 'tariffType', 'currency', 'active', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly([
+          'ownerId', 'name', 'tariffType', 'currency', 'discountPct', 'minPriceFloor',
+          'validFrom', 'validTo', 'targetClientId', 'targetGroupId', 'priceOverrides',
+          'history', 'active', 'createdAt', 'updatedAt'
+        ])
+        && data.ownerId is string && data.ownerId.size() <= 128 && data.ownerId == request.auth.uid
+        && data.name is string && data.name.size() >= 1 && data.name.size() <= 160
+        && data.tariffType in ['general', 'distributors', 'stores', 'client_group', 'client_specific']
+        && data.currency is string && data.currency.size() >= 1 && data.currency.size() <= 8
+        && data.active is bool
+        && isOptNumber(data, 'discountPct')
+        && isOptNumber(data, 'minPriceFloor')
+        && isOptString(data, 'validFrom', 32)
+        && isOptString(data, 'validTo', 32)
+        && isOptString(data, 'targetClientId', 128)
+        && isOptString(data, 'targetGroupId', 128)
+        && isOptMapList(data, 'priceOverrides', 60)
+        && isOptMapList(data, 'history', 25)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidCatalogDocument(data) {
+      return data.keys().hasAll(['ownerId', 'title', 'docType', 'entityType', 'fileName', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly([
+          'ownerId', 'title', 'docType', 'entityType', 'entityId', 'fileName',
+          'mimeType', 'sizeBytes', 'dataUrl', 'notes', 'createdAt', 'updatedAt'
+        ])
+        && data.ownerId is string && data.ownerId.size() <= 128 && data.ownerId == request.auth.uid
+        && data.title is string && data.title.size() >= 1 && data.title.size() <= 180
+        && data.docType in ['photo', 'datasheet', 'catalog_pdf', 'certificate', 'manual', 'supplier_doc']
+        && data.entityType in ['product', 'supplier', 'brand', 'general']
+        && data.fileName is string && data.fileName.size() >= 1 && data.fileName.size() <= 200
+        && isOptString(data, 'entityId', 128)
+        && isOptString(data, 'mimeType', 120)
+        && isOptNumber(data, 'sizeBytes')
+        && isOptString(data, 'dataUrl', 750000)
+        && isOptString(data, 'notes', 1000)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidSavedFilter(data) {
+      return data.keys().hasAll(['ownerId', 'name', 'module', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['ownerId', 'name', 'module', 'criteria', 'createdAt', 'updatedAt'])
+        && data.ownerId is string && data.ownerId.size() <= 128 && data.ownerId == request.auth.uid
+        && data.name is string && data.name.size() >= 1 && data.name.size() <= 120
+        && data.module is string && data.module.size() >= 1 && data.module.size() <= 64
+        && isOptMap(data, 'criteria')
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidAuditLog(data) {
+      return data.keys().hasAll(['ownerId', 'entityType', 'entityName', 'action', 'summary', 'userEmail', 'createdAt'])
+        && data.keys().hasOnly(['ownerId', 'entityType', 'entityId', 'entityName', 'action', 'summary', 'userEmail', 'createdAt'])
+        && data.ownerId is string && data.ownerId.size() <= 128 && data.ownerId == request.auth.uid
+        && data.entityType is string && data.entityType.size() >= 1 && data.entityType.size() <= 64
+        && isOptString(data, 'entityId', 128)
+        && data.entityName is string && data.entityName.size() >= 1 && data.entityName.size() <= 200
+        && data.action in ['create', 'update', 'delete', 'archive', 'bulk_update', 'import', 'publish']
+        && data.summary is string && data.summary.size() >= 1 && data.summary.size() <= 500
+        && data.userEmail is string && data.userEmail.size() >= 1 && data.userEmail.size() <= 160
+        && (!('email' in request.auth.token) || data.userEmail == request.auth.token.email)
+        && data.createdAt is timestamp;
+    }
+
+    function isValidDigitalCatalog(data) {
+      return data.keys().hasAll(['ownerId', 'name', 'slug', 'template', 'published', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly([
+          'ownerId', 'name', 'slug', 'description', 'catalogType', 'template', 'published',
+          'coverTitle', 'coverSubtitle', 'coverImageUrl', 'companyPresentation', 'contactInfo',
+          'commercialTerms', 'branding', 'visibleFields', 'sections', 'tariffId', 'createdAt', 'updatedAt'
+        ])
+        && data.ownerId is string && data.ownerId.size() <= 128 && data.ownerId == request.auth.uid
+        && data.name is string && data.name.size() >= 1 && data.name.size() <= 180
+        && data.slug is string && isValidId(data.slug) && data.slug.size() <= 120
+        && data.template in ['editorial', 'minimalist', 'premium', 'modern', 'commercial', 'magazine', 'ecommerce']
+        && data.published is bool
+        && isOptString(data, 'description', 1500)
+        && (!( 'catalogType' in data ) || data.catalogType in ['season', 'campaign', 'collection', 'general'])
+        && isOptString(data, 'coverTitle', 200)
+        && isOptString(data, 'coverSubtitle', 400)
+        && isOptString(data, 'coverImageUrl', 250000)
+        && isOptString(data, 'companyPresentation', 2500)
+        && isOptString(data, 'contactInfo', 1000)
+        && isOptString(data, 'commercialTerms', 1500)
+        && isOptMap(data, 'branding')
+        && isOptMap(data, 'visibleFields')
+        && isOptMapList(data, 'sections', 20)
+        && isOptString(data, 'tariffId', 128)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidPublicCatalog(data) {
+      return data.keys().hasAll(['ownerId', 'catalogId', 'slug', 'name', 'template', 'published', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly([
+          'ownerId', 'catalogId', 'slug', 'name', 'description', 'catalogType', 'template', 'published',
+          'coverTitle', 'coverSubtitle', 'coverImageUrl', 'companyPresentation', 'contactInfo',
+          'commercialTerms', 'branding', 'visibleFields', 'sections', 'items', 'createdAt', 'updatedAt'
+        ])
+        && data.ownerId is string && data.ownerId.size() <= 128 && data.ownerId == request.auth.uid
+        && data.catalogId is string && isValidId(data.catalogId)
+        && data.slug is string && isValidId(data.slug) && data.slug.size() <= 120
+        && data.name is string && data.name.size() >= 1 && data.name.size() <= 180
+        && data.template in ['editorial', 'minimalist', 'premium', 'modern', 'commercial', 'magazine', 'ecommerce']
+        && data.published is bool
+        && isOptString(data, 'description', 1500)
+        && (!( 'catalogType' in data ) || data.catalogType in ['season', 'campaign', 'collection', 'general'])
+        && isOptString(data, 'coverTitle', 200)
+        && isOptString(data, 'coverSubtitle', 400)
+        && isOptString(data, 'coverImageUrl', 250000)
+        && isOptString(data, 'companyPresentation', 2500)
+        && isOptString(data, 'contactInfo', 1000)
+        && isOptString(data, 'commercialTerms', 1500)
+        && isOptMap(data, 'branding')
+        && isOptMap(data, 'visibleFields')
+        && isOptMapList(data, 'sections', 20)
+        && isOptMapList(data, 'items', 100)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    // Collection Match Blocks
+    match /workspaces/{workspaceId} {
+      allow get: if isSignedIn() && isValidId(workspaceId) && workspaceId == request.auth.uid && (resource == null || existing().ownerId == request.auth.uid);
+      allow list: if isSignedIn() && existing().ownerId == request.auth.uid;
+      allow create: if isSignedIn() && isValidId(workspaceId) && workspaceId == request.auth.uid
+        && isValidWorkspace(incoming()) && incoming().createdAt == request.time && incoming().updatedAt == request.time;
+      allow update: if isSignedIn() && isValidId(workspaceId) && existing().ownerId == request.auth.uid
+        && isValidWorkspace(incoming()) && incoming().ownerId == existing().ownerId
+        && incoming().createdAt == existing().createdAt && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['companyName', 'skuPrefix', 'skuPattern', 'defaultCurrency', 'defaultVat', 'logoUrl', 'contactEmail', 'contactPhone', 'address', 'updatedAt']);
+      allow delete: if false;
+    }
+
+    match /categories/{categoryId} {
+      allow get: if isSignedIn() && isValidId(categoryId) && existing().ownerId == request.auth.uid;
+      allow list: if isSignedIn() && existing().ownerId == request.auth.uid;
+      allow create: if isSignedIn() && isValidId(categoryId) && isValidCategory(incoming())
+        && incoming().createdAt == request.time && incoming().updatedAt == request.time;
+      allow update: if isSignedIn() && isValidId(categoryId) && existing().ownerId == request.auth.uid
+        && isValidCategory(incoming()) && incoming().ownerId == existing().ownerId
+        && incoming().createdAt == existing().createdAt && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['name', 'nodeType', 'parentId', 'code', 'description', 'sortOrder', 'updatedAt']);
+      allow delete: if isSignedIn() && isValidId(categoryId) && existing().ownerId == request.auth.uid;
+    }
+
+    match /brands/{brandId} {
+      allow get: if isSignedIn() && isValidId(brandId) && existing().ownerId == request.auth.uid;
+      allow list: if isSignedIn() && existing().ownerId == request.auth.uid;
+      allow create: if isSignedIn() && isValidId(brandId) && isValidBrand(incoming())
+        && incoming().createdAt == request.time && incoming().updatedAt == request.time;
+      allow update: if isSignedIn() && isValidId(brandId) && existing().ownerId == request.auth.uid
+        && isValidBrand(incoming()) && incoming().ownerId == existing().ownerId
+        && incoming().createdAt == existing().createdAt && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['name', 'description', 'country', 'website', 'contactEmail', 'contactPhone', 'logoUrl', 'updatedAt']);
+      allow delete: if isSignedIn() && isValidId(brandId) && existing().ownerId == request.auth.uid;
+    }
+
+    match /manufacturers/{manufacturerId} {
+      allow get: if isSignedIn() && isValidId(manufacturerId) && existing().ownerId == request.auth.uid;
+      allow list: if isSignedIn() && existing().ownerId == request.auth.uid;
+      allow create: if isSignedIn() && isValidId(manufacturerId) && isValidManufacturer(incoming())
+        && incoming().createdAt == request.time && incoming().updatedAt == request.time;
+      allow update: if isSignedIn() && isValidId(manufacturerId) && existing().ownerId == request.auth.uid
+        && isValidManufacturer(incoming()) && incoming().ownerId == existing().ownerId
+        && incoming().createdAt == existing().createdAt && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['name', 'country', 'website', 'contactName', 'contactEmail', 'contactPhone', 'notes', 'updatedAt']);
+      allow delete: if isSignedIn() && isValidId(manufacturerId) && existing().ownerId == request.auth.uid;
+    }
+
+    match /products/{productId} {
+      allow get: if isSignedIn() && isValidId(productId) && existing().ownerId == request.auth.uid;
+      allow list: if isSignedIn() && existing().ownerId == request.auth.uid;
+      allow create: if isSignedIn() && isValidId(productId) && isValidProduct(incoming())
+        && incoming().createdAt == request.time && incoming().updatedAt == request.time;
+      allow update: if isSignedIn() && isValidId(productId) && existing().ownerId == request.auth.uid
+        && isValidProduct(incoming()) && incoming().ownerId == existing().ownerId
+        && incoming().createdAt == existing().createdAt && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'name', 'shortDescription', 'longDescription', 'internalRef', 'sku', 'ean13',
+          'isTestBarcode', 'sourcingType', 'brandId', 'manufacturerId', 'model', 'productType', 'status',
+          'categoryId', 'subcategoryId', 'familyId', 'subfamilyId', 'lineId',
+          'material', 'composition', 'color', 'size', 'weight', 'dimensions', 'unitOfMeasure',
+          'technicalFeatures', 'specifications', 'originCountry', 'manufacturingCountry', 'warranty', 'notes',
+          'costPrice', 'salePrice', 'vatRate', 'marginPct', 'markupPct', 'discountPct', 'currency',
+          'salesUnit', 'volumePrices', 'commercialStatus',
+          'mainImageUrl', 'galleryUrls', 'attachments', 'variants', 'updatedByEmail', 'updatedAt'
+        ]);
+      allow delete: if isSignedIn() && isValidId(productId) && existing().ownerId == request.auth.uid;
+    }
+
+    match /suppliers/{supplierId} {
+      allow get: if isSignedIn() && isValidId(supplierId) && existing().ownerId == request.auth.uid;
+      allow list: if isSignedIn() && existing().ownerId == request.auth.uid;
+      allow create: if isSignedIn() && isValidId(supplierId) && isValidSupplier(incoming())
+        && incoming().createdAt == request.time && incoming().updatedAt == request.time;
+      allow update: if isSignedIn() && isValidId(supplierId) && existing().ownerId == request.auth.uid
+        && isValidSupplier(incoming()) && incoming().ownerId == existing().ownerId
+        && incoming().createdAt == existing().createdAt && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'tradeName', 'legalName', 'taxId', 'supplierCode', 'country', 'province', 'city',
+          'address', 'phone', 'email', 'website', 'contactName', 'contactRole', 'supplierType',
+          'purchaseCurrency', 'paymentTerms', 'deliveryDays', 'minOrderAmount', 'discountPct',
+          'shippingCost', 'incoterms', 'notes', 'status', 'updatedAt'
+        ]);
+      allow delete: if isSignedIn() && isValidId(supplierId) && existing().ownerId == request.auth.uid;
+    }
+
+    match /productSuppliers/{linkId} {
+      allow get: if isSignedIn() && isValidId(linkId) && existing().ownerId == request.auth.uid;
+      allow list: if isSignedIn() && existing().ownerId == request.auth.uid;
+      allow create: if isSignedIn() && isValidId(linkId) && isValidProductSupplier(incoming())
+        && exists(/databases/$(database)/documents/products/$(incoming().productId))
+        && get(/databases/$(database)/documents/products/$(incoming().productId)).data.ownerId == request.auth.uid
+        && exists(/databases/$(database)/documents/suppliers/$(incoming().supplierId))
+        && get(/databases/$(database)/documents/suppliers/$(incoming().supplierId)).data.ownerId == request.auth.uid
+        && incoming().createdAt == request.time && incoming().updatedAt == request.time;
+      allow update: if isSignedIn() && isValidId(linkId) && existing().ownerId == request.auth.uid
+        && isValidProductSupplier(incoming()) && incoming().ownerId == existing().ownerId
+        && incoming().createdAt == existing().createdAt && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'isPrimary', 'supplierRef', 'purchasePrice', 'discountPct', 'minOrderQty',
+          'deliveryDays', 'priceUpdatedAt', 'priceHistory', 'updatedAt'
+        ]);
+      allow delete: if isSignedIn() && isValidId(linkId) && existing().ownerId == request.auth.uid;
+    }
+
+    match /sellers/{sellerId} {
+      allow get: if isSignedIn() && isValidId(sellerId) && existing().ownerId == request.auth.uid;
+      allow list: if isSignedIn() && existing().ownerId == request.auth.uid;
+      allow create: if isSignedIn() && isValidId(sellerId) && isValidSeller(incoming())
+        && incoming().createdAt == request.time && incoming().updatedAt == request.time;
+      allow update: if isSignedIn() && isValidId(sellerId) && existing().ownerId == request.auth.uid
+        && isValidSeller(incoming()) && incoming().ownerId == existing().ownerId
+        && incoming().createdAt == existing().createdAt && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'sellerCode', 'firstName', 'lastName', 'email', 'phone',
+          'commercialZone', 'provinces', 'territories', 'status', 'updatedAt'
+        ]);
+      allow delete: if isSignedIn() && isValidId(sellerId) && existing().ownerId == request.auth.uid;
+    }
+
+    match /clientGroups/{groupId} {
+      allow get: if isSignedIn() && isValidId(groupId) && existing().ownerId == request.auth.uid;
+      allow list: if isSignedIn() && existing().ownerId == request.auth.uid;
+      allow create: if isSignedIn() && isValidId(groupId) && isValidClientGroup(incoming())
+        && incoming().createdAt == request.time && incoming().updatedAt == request.time;
+      allow update: if isSignedIn() && isValidId(groupId) && existing().ownerId == request.auth.uid
+        && isValidClientGroup(incoming()) && incoming().ownerId == existing().ownerId
+        && incoming().createdAt == existing().createdAt && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'name', 'groupType', 'description', 'tariffId', 'discountPct', 'updatedAt'
+        ]);
+      allow delete: if isSignedIn() && isValidId(groupId) && existing().ownerId == request.auth.uid;
+    }
+
+    match /clients/{clientId} {
+      allow get: if isSignedIn() && isValidId(clientId) && existing().ownerId == request.auth.uid;
+      allow list: if isSignedIn() && existing().ownerId == request.auth.uid;
+      allow create: if isSignedIn() && isValidId(clientId) && isValidClient(incoming())
+        && incoming().createdAt == request.time && incoming().updatedAt == request.time;
+      allow update: if isSignedIn() && isValidId(clientId) && existing().ownerId == request.auth.uid
+        && isValidClient(incoming()) && incoming().ownerId == existing().ownerId
+        && incoming().createdAt == existing().createdAt && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'clientCode', 'legalName', 'tradeName', 'taxId', 'fiscalAddress', 'commercialAddress',
+          'country', 'province', 'city', 'phone', 'email', 'website', 'contactName', 'clientType',
+          'businessActivity', 'paymentTerms', 'commercialConditions', 'tariffId', 'groupId',
+          'discountPct', 'sellerId', 'notes', 'status', 'updatedAt'
+        ]);
+      allow delete: if isSignedIn() && isValidId(clientId) && existing().ownerId == request.auth.uid;
+    }
+
+    match /stores/{storeId} {
+      allow get: if isSignedIn() && isValidId(storeId) && existing().ownerId == request.auth.uid;
+      allow list: if isSignedIn() && existing().ownerId == request.auth.uid;
+      allow create: if isSignedIn() && isValidId(storeId) && isValidStore(incoming())
+        && incoming().createdAt == request.time && incoming().updatedAt == request.time;
+      allow update: if isSignedIn() && isValidId(storeId) && existing().ownerId == request.auth.uid
+        && isValidStore(incoming()) && incoming().ownerId == existing().ownerId
+        && incoming().createdAt == existing().createdAt && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'tradeName', 'address', 'city', 'province', 'country', 'phone', 'email',
+          'openingHours', 'storeType', 'parentCompany', 'commercialGroup', 'chainName',
+          'sellerId', 'groupId', 'status', 'updatedAt'
+        ]);
+      allow delete: if isSignedIn() && isValidId(storeId) && existing().ownerId == request.auth.uid;
+    }
+
+    match /distributors/{distributorId} {
+      allow get: if isSignedIn() && isValidId(distributorId) && existing().ownerId == request.auth.uid;
+      allow list: if isSignedIn() && existing().ownerId == request.auth.uid;
+      allow create: if isSignedIn() && isValidId(distributorId) && isValidDistributor(incoming())
+        && incoming().createdAt == request.time && incoming().updatedAt == request.time;
+      allow update: if isSignedIn() && isValidId(distributorId) && existing().ownerId == request.auth.uid
+        && isValidDistributor(incoming()) && incoming().ownerId == existing().ownerId
+        && incoming().createdAt == existing().createdAt && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'tradeName', 'legalName', 'taxId', 'contactName', 'email', 'phone',
+          'distributionZones', 'countries', 'geographicCoverage', 'brandIds', 'productIds',
+          'discountPct', 'commercialConditions', 'tariffId', 'sellerId', 'status', 'updatedAt'
+        ]);
+      allow delete: if isSignedIn() && isValidId(distributorId) && existing().ownerId == request.auth.uid;
+    }
+
+    match /tariffs/{tariffId} {
+      allow get: if isSignedIn() && isValidId(tariffId) && existing().ownerId == request.auth.uid;
+      allow list: if isSignedIn() && existing().ownerId == request.auth.uid;
+      allow create: if isSignedIn() && isValidId(tariffId) && isValidTariff(incoming())
+        && incoming().createdAt == request.time && incoming().updatedAt == request.time;
+      allow update: if isSignedIn() && isValidId(tariffId) && existing().ownerId == request.auth.uid
+        && isValidTariff(incoming()) && incoming().ownerId == existing().ownerId
+        && incoming().createdAt == existing().createdAt && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'name', 'tariffType', 'currency', 'discountPct', 'minPriceFloor',
+          'validFrom', 'validTo', 'targetClientId', 'targetGroupId', 'priceOverrides',
+          'history', 'active', 'updatedAt'
+        ]);
+      allow delete: if isSignedIn() && isValidId(tariffId) && existing().ownerId == request.auth.uid;
+    }
+
+    match /documents/{docId} {
+      allow get: if isSignedIn() && isValidId(docId) && existing().ownerId == request.auth.uid;
+      allow list: if isSignedIn() && existing().ownerId == request.auth.uid;
+      allow create: if isSignedIn() && isValidId(docId) && isValidCatalogDocument(incoming())
+        && incoming().createdAt == request.time && incoming().updatedAt == request.time;
+      allow update: if isSignedIn() && isValidId(docId) && existing().ownerId == request.auth.uid
+        && isValidCatalogDocument(incoming()) && incoming().ownerId == existing().ownerId
+        && incoming().createdAt == existing().createdAt && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'title', 'docType', 'entityType', 'entityId', 'fileName',
+          'mimeType', 'sizeBytes', 'dataUrl', 'notes', 'updatedAt'
+        ]);
+      allow delete: if isSignedIn() && isValidId(docId) && existing().ownerId == request.auth.uid;
+    }
+
+    match /savedFilters/{filterId} {
+      allow get: if isSignedIn() && isValidId(filterId) && existing().ownerId == request.auth.uid;
+      allow list: if isSignedIn() && existing().ownerId == request.auth.uid;
+      allow create: if isSignedIn() && isValidId(filterId) && isValidSavedFilter(incoming())
+        && incoming().createdAt == request.time && incoming().updatedAt == request.time;
+      allow update: if isSignedIn() && isValidId(filterId) && existing().ownerId == request.auth.uid
+        && isValidSavedFilter(incoming()) && incoming().ownerId == existing().ownerId
+        && incoming().createdAt == existing().createdAt && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['name', 'module', 'criteria', 'updatedAt']);
+      allow delete: if isSignedIn() && isValidId(filterId) && existing().ownerId == request.auth.uid;
+    }
+
+    match /auditLogs/{logId} {
+      allow get: if isSignedIn() && isValidId(logId) && existing().ownerId == request.auth.uid;
+      allow list: if isSignedIn() && existing().ownerId == request.auth.uid;
+      allow create: if isSignedIn() && isValidId(logId) && isValidAuditLog(incoming())
+        && incoming().createdAt == request.time;
+      allow update, delete: if false;
+    }
+
+    match /digitalCatalogs/{catalogId} {
+      allow get: if isSignedIn() && isValidId(catalogId) && existing().ownerId == request.auth.uid;
+      allow list: if isSignedIn() && existing().ownerId == request.auth.uid;
+      allow create: if isSignedIn() && isValidId(catalogId) && isValidDigitalCatalog(incoming())
+        && incoming().createdAt == request.time && incoming().updatedAt == request.time;
+      allow update: if isSignedIn() && isValidId(catalogId) && existing().ownerId == request.auth.uid
+        && isValidDigitalCatalog(incoming()) && incoming().ownerId == existing().ownerId
+        && incoming().createdAt == existing().createdAt && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'name', 'slug', 'description', 'catalogType', 'template', 'published',
+          'coverTitle', 'coverSubtitle', 'coverImageUrl', 'companyPresentation', 'contactInfo',
+          'commercialTerms', 'branding', 'visibleFields', 'sections', 'tariffId', 'updatedAt'
+        ]);
+      allow delete: if isSignedIn() && isValidId(catalogId) && existing().ownerId == request.auth.uid;
+    }
+
+    match /publicCatalogs/{slug} {
+      // Unauthenticated public viewing allowed ONLY when published == true.
+      // Returning permission-denied for both missing and unpublished slugs blocks draft enumeration.
+      allow get: if isValidId(slug) && (
+        (resource != null && existing().published == true)
+        || (isSignedIn() && (resource == null || existing().ownerId == request.auth.uid))
+      );
+      allow list: if isSignedIn() && existing().ownerId == request.auth.uid;
+      allow create: if isSignedIn() && isValidId(slug) && isValidPublicCatalog(incoming())
+        && incoming().slug == slug
+        && exists(/databases/$(database)/documents/digitalCatalogs/$(incoming().catalogId))
+        && get(/databases/$(database)/documents/digitalCatalogs/$(incoming().catalogId)).data.ownerId == request.auth.uid
+        && incoming().createdAt == request.time && incoming().updatedAt == request.time;
+      allow update: if isSignedIn() && isValidId(slug) && existing().ownerId == request.auth.uid
+        && isValidPublicCatalog(incoming()) && incoming().ownerId == existing().ownerId
+        && incoming().catalogId == existing().catalogId && incoming().slug == existing().slug
+        && incoming().createdAt == existing().createdAt && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'name', 'description', 'catalogType', 'template', 'published',
+          'coverTitle', 'coverSubtitle', 'coverImageUrl', 'companyPresentation', 'contactInfo',
+          'commercialTerms', 'branding', 'visibleFields', 'sections', 'items', 'updatedAt'
+        ]);
+      allow delete: if isSignedIn() && isValidId(slug) && existing().ownerId == request.auth.uid;
+    }
+  }
+}

@@ -1,0 +1,6 @@
+{
+  "name": "CatalogLab",
+  "description": "Plataforma empresarial de gestión de catálogos comerciales (PIM/ERP) y generador de catálogos digitales publicables.",
+  "requestFramePermissions": ["camera"],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
