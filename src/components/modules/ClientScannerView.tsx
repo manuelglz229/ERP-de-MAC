@@ -15,6 +15,7 @@ import { LanguageSwitcher, useI18n } from '../../i18n/I18nContext';
 import {
   buildPublicCatalogSnapshot,
   describeClientTariffSummary,
+  searchProductAcrossPublicCatalogs,
 } from '../../services/catalogService';
 import type { CatalogDataset, Product, ProductVariant, PublicCatalog } from '../../types/catalog';
 import { exportCatalogToPdf } from '../../utils/catalogPdf';
@@ -92,7 +93,7 @@ export const ClientScannerView: React.FC<ClientScannerViewProps> = ({
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
-  const resolveCodeOrSearch = (rawInput: string) => {
+  const resolveCodeOrSearch = async (rawInput: string) => {
     const clean = rawInput.trim();
     if (!clean) return;
     const needle = clean.toLowerCase();
@@ -132,6 +133,17 @@ export const ClientScannerView: React.FC<ClientScannerViewProps> = ({
     if (partialMatches.length === 1) {
       openProductSheet(partialMatches[0], null, clean);
       return;
+    }
+
+    // 4. Fallback: Search across public catalogs in Firestore for unauthenticated users scanning any store product
+    try {
+      const publicHit = await searchProductAcrossPublicCatalogs(clean);
+      if (publicHit) {
+        openProductSheet(publicHit.product, publicHit.variant, clean);
+        return;
+      }
+    } catch {
+      // ignore
     }
 
     setSelectedProductId(null);

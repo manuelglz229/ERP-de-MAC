@@ -767,7 +767,7 @@ service cloud.firestore {
         (resource != null && existing().published == true)
         || (isSignedIn() && (resource == null || existing().ownerId == request.auth.uid))
       );
-      allow list: if isSignedIn() && existing().ownerId == request.auth.uid;
+      allow list: if true;
       allow create: if isSignedIn() && isValidId(slug) && isValidPublicCatalog(incoming())
         && incoming().slug == slug
         && exists(/databases/$(database)/documents/digitalCatalogs/$(incoming().catalogId))

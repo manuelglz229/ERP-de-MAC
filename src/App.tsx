@@ -411,198 +411,145 @@ function CatalogLabShell() {
     return (
       <div className="min-h-screen bg-slate-50 flex flex-col">
         <header className="bg-white border-b border-slate-200 px-6 py-4">
-          <div className="max-w-5xl mx-auto flex items-center justify-between gap-4">
+          <div className="max-w-4xl mx-auto flex items-center justify-between gap-4">
             <span className="text-lg font-bold tracking-tight text-slate-900 font-display">
               CatalogLab
             </span>
-            <div className="flex items-center gap-4">
-              <span className="hidden sm:inline text-xs text-slate-500">
-                {tr(
-                  'PIM Comercial · Código EAN-13 · Escáner QR',
-                  'Commercial PIM · EAN-13 Barcode · QR Scanner'
-                )}
-              </span>
-              <LanguageSwitcher />
-            </div>
+            <LanguageSwitcher />
           </div>
         </header>
 
-        <main className="flex-1 max-w-5xl w-full mx-auto px-6 py-10 lg:py-16 flex flex-col justify-center gap-8">
-          <div className="space-y-3 max-w-2xl">
-            <p className="text-xs font-medium text-slate-500">
-              {tr('Selección de entorno de trabajo', 'Workspace environment selection')}
-            </p>
-            <h1 className="text-3xl sm:text-4xl font-bold text-slate-900 tracking-tight leading-tight text-balance">
-              {tr('Elige cómo quieres iniciar CatalogLab', 'Choose how to launch CatalogLab')}
+        <main className="flex-1 max-w-4xl w-full mx-auto px-6 py-12 flex flex-col justify-center gap-8">
+          <div className="text-center space-y-3 max-w-xl mx-auto">
+            <h1 className="text-3xl sm:text-4xl font-bold text-slate-900 tracking-tight">
+              {tr('Bienvenido a CatalogLab', 'Welcome to CatalogLab')}
             </h1>
-            <p className="text-sm sm:text-base text-slate-600 leading-relaxed">
+            <p className="text-sm sm:text-base text-slate-600">
               {tr(
-                'Puedes acceder con tu cuenta de Google en modo nube para compartir catálogo entre ordenador y móvil, o entrar en modo local desde este navegador sin permisos externos.',
-                'You can sign in with your Google account in cloud mode to share catalogs across desktop and mobile, or enter browser local mode without external permissions.'
+                'Inicia sesión con tu cuenta de Google para entrar directamente o elige cómo entrar sin cuenta.',
+                'Sign in with your Google account to enter instantly or choose how to enter without an account.'
               )}
             </p>
           </div>
 
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-6 items-stretch">
-            {/* Option A: Normal Cloud Auth Mode */}
-            <section className="bg-white border border-slate-200 rounded-2xl p-6 sm:p-8 flex flex-col justify-between gap-6">
-              <div className="space-y-3">
-                <div className="flex items-center justify-between gap-3">
-                  <span className="text-xs font-medium text-blue-700">
-                    {tr('Opción 1 · Modo normal (Con cuenta)', 'Option 1 · Standard mode (Account)')}
-                  </span>
-                  <Cloud className="w-5 h-5 text-blue-700 shrink-0" />
-                </div>
+          {authError && (
+            <div className="max-w-xl mx-auto w-full p-3 bg-rose-50 border border-rose-200 rounded-xl text-xs text-rose-800 text-center">
+              {authError}
+            </div>
+          )}
 
+          <div className="max-w-xl mx-auto w-full space-y-6">
+            {/* Primary Google Login: Entra con cuenta y pum, entra */}
+            <div className="bg-white border-2 border-blue-600 rounded-2xl p-6 sm:p-8 shadow-sm space-y-4 text-center">
+              <div className="space-y-1">
                 <h2 className="text-xl font-bold text-slate-900">
-                  {tr('Cuenta Google · Base de datos nube', 'Google Account · Cloud database')}
+                  {tr('Acceso con cuenta de Google', 'Google Account Access')}
                 </h2>
-
-                <p className="text-sm text-slate-600 leading-relaxed">
-                  {tr(
-                    'Guarda tus productos, tarifas y códigos en Firestore bajo tu usuario para poder escanear desde otro dispositivo o teléfono móvil con datos sincronizados.',
-                    'Save your products, price lists, and codes in Firestore under your account so you can scan from another device or phone with synced data.'
-                  )}
+                <p className="text-xs text-slate-500">
+                  {tr('Sincroniza tu catálogo en la nube y accede desde cualquier dispositivo.', 'Sync your catalog in the cloud and access from any device.')}
                 </p>
-
-                <p className="text-xs text-slate-500 pt-1">
-                  {tr('Autenticación Google', 'Google sign-in')}
-                  <span aria-hidden="true"> · </span>
-                  {tr('Persistencia en la nube', 'Cloud persistence')}
-                  <span aria-hidden="true"> · </span>
-                  {tr('Multidispositivo', 'Multi-device')}
-                </p>
-
-                {authError && (
-                  <div className="p-3 bg-rose-50 border border-rose-200 rounded-xl text-xs text-rose-800">
-                    {authError}
-                  </div>
-                )}
               </div>
 
-              <div className="space-y-2.5">
-                {authLoading ? (
-                  <div className="w-full min-h-[48px] flex items-center justify-center text-xs text-slate-500 border border-slate-200 rounded-xl">
-                    {tr('Comprobando sesión de Google...', 'Checking Google session...')}
+              {authLoading ? (
+                <div className="py-3 text-xs text-slate-500">
+                  {tr('Comprobando sesión...', 'Checking session...')}
+                </div>
+              ) : user ? (
+                <div className="space-y-3">
+                  <div className="px-3 py-2 bg-blue-50 border border-blue-200 rounded-xl text-xs text-blue-900 font-medium">
+                    {tr('Sesión detectada:', 'Session detected:')} {user.email}
                   </div>
-                ) : user ? (
-                  <>
-                    <div className="px-3.5 py-2.5 bg-blue-50/70 border border-blue-200 rounded-xl flex items-center gap-2 text-xs text-blue-950">
-                      <ShieldCheck className="w-4 h-4 text-blue-700 shrink-0" />
-                      <span className="truncate">
-                        {tr('Sesión detectada:', 'Session detected:')} <strong>{user.email}</strong>
-                      </span>
-                    </div>
-                    <button
-                      type="button"
-                      onClick={() => void enterCloudWithUser(user)}
-                      className="w-full min-h-[48px] px-5 py-3 text-sm font-semibold text-white bg-blue-700 hover:bg-blue-800 rounded-xl transition-colors"
-                    >
-                      {tr('Entrar en modo nube con esta cuenta', 'Enter cloud mode with this account')}
-                    </button>
-                    <div className="grid grid-cols-2 gap-2">
-                      <button
-                        type="button"
-                        disabled={authBusy}
-                        onClick={() => void handleCloudSignIn()}
-                        className="px-3 py-2 text-xs font-medium text-slate-700 bg-slate-100 hover:bg-slate-200 rounded-lg transition-colors"
-                      >
-                        {tr('Cambiar de cuenta', 'Switch account')}
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => void handleSignOut()}
-                        className="px-3 py-2 text-xs font-medium text-slate-700 bg-slate-100 hover:bg-slate-200 rounded-lg transition-colors"
-                      >
-                        {tr('Cerrar sesión', 'Sign out')}
-                      </button>
-                    </div>
-                  </>
-                ) : (
+                  <button
+                    type="button"
+                    onClick={() => void enterCloudWithUser(user)}
+                    className="w-full min-h-[52px] px-6 py-3 text-sm font-semibold text-white bg-blue-700 hover:bg-blue-800 rounded-xl transition-colors shadow-sm"
+                  >
+                    {tr('Entrar con mi cuenta (Pum, entra)', 'Enter with my account (Instant)')}
+                  </button>
                   <button
                     type="button"
                     disabled={authBusy}
                     onClick={() => void handleCloudSignIn()}
-                    className="w-full min-h-[48px] px-5 py-3 text-sm font-semibold text-white bg-blue-700 hover:bg-blue-800 rounded-xl transition-colors disabled:opacity-60"
+                    className="text-xs text-slate-600 hover:text-slate-900 underline"
                   >
+                    {tr('Usar otra cuenta de Google', 'Use another Google account')}
+                  </button>
+                </div>
+              ) : (
+                <button
+                  type="button"
+                  disabled={authBusy}
+                  onClick={() => void handleCloudSignIn()}
+                  className="w-full min-h-[52px] px-6 py-3 text-sm font-semibold text-white bg-blue-700 hover:bg-blue-800 rounded-xl transition-colors shadow-sm disabled:opacity-60 inline-flex items-center justify-center gap-2"
+                >
+                  <Cloud className="w-5 h-5" />
+                  <span>
                     {authBusy
                       ? tr('Abriendo Google...', 'Opening Google...')
-                      : tr('Iniciar sesión con Google (Modo nube)', 'Sign in with Google (Cloud mode)')}
-                  </button>
-                )}
-              </div>
-            </section>
-
-            {/* Option B: Local Browser Sandbox Mode */}
-            <section className="bg-white border border-slate-200 rounded-2xl p-6 sm:p-8 flex flex-col justify-between gap-6">
-              <div className="space-y-3">
-                <div className="flex items-center justify-between gap-3">
-                  <span className="text-xs font-medium text-slate-500">
-                    {tr('Opción 2 · Modo local (Demo rápida)', 'Option 2 · Local mode (Quick sandbox)')}
+                      : tr('Iniciar sesión con Google (Entrar con cuenta)', 'Sign in with Google')}
                   </span>
-                  <HardDrive className="w-5 h-5 text-slate-700 shrink-0" />
-                </div>
+                </button>
+              )}
+            </div>
 
-                <h2 className="text-xl font-bold text-slate-900">
-                  {tr('Entorno local en este navegador', 'Local browser workspace')}
-                </h2>
+            {/* Section for entering without an account: 2 options (Modo cliente & Modo tienda) */}
+            <div className="pt-4 border-t border-slate-200 space-y-4">
+              <p className="text-xs font-semibold uppercase tracking-wider text-slate-400 text-center">
+                {tr('O entra sin cuenta', 'Or enter without an account')}
+              </p>
 
-                <p className="text-sm text-slate-600 leading-relaxed">
-                  {tr(
-                    'Entra directo sin cuenta ni base de datos externa para crear fichas, generar SKU, EAN-13 y QR descargables sin errores de permisos. Ideal para pruebas en un mismo equipo.',
-                    'Jump straight in without an account or external database to create product sheets, generate SKUs, EAN-13 barcodes, and downloadable QR codes with zero permission errors.'
-                  )}
-                </p>
-
-                <p className="text-xs text-slate-500 pt-1">
-                  {tr('Acceso inmediato', 'Instant access')}
-                  <span aria-hidden="true"> · </span>
-                  {tr('Datos guardados en localStorage', 'Saved in localStorage')}
-                  <span aria-hidden="true"> · </span>
-                  {tr('Escáner QR por webcam', 'Webcam QR scanner')}
-                </p>
-              </div>
-
-              <button
-                type="button"
-                onClick={enterLocalMode}
-                className="w-full min-h-[48px] px-5 py-3 text-sm font-semibold text-white bg-slate-900 hover:bg-slate-800 rounded-xl transition-colors"
-              >
-                {tr('Entrar en modo local (sin cuenta)', 'Enter local mode (no account)')}
-              </button>
-            </section>
-
-            {/* Option C: Public Scanner / QR lookup without login */}
-            <section className="bg-white border border-slate-200 rounded-2xl p-6 sm:p-8 flex flex-col justify-between gap-6 md:col-span-2">
-              <div className="space-y-3">
-                <div className="flex items-center justify-between gap-3">
-                  <span className="text-xs font-medium text-emerald-700">
-                    {tr('Opción 3 · Acceso público instantáneo', 'Option 3 · Instant public access')}
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                {/* Option 1: Modo cliente */}
+                <button
+                  type="button"
+                  onClick={() => void enterPublicScannerMode()}
+                  className="bg-white border border-slate-200 hover:border-slate-300 rounded-xl p-5 text-left flex flex-col justify-between gap-4 transition-colors group shadow-sm"
+                >
+                  <div className="space-y-1">
+                    <div className="flex items-center justify-between">
+                      <span className="text-xs font-semibold text-emerald-700">
+                        {tr('Sin cuenta', 'No account')}
+                      </span>
+                      <Camera className="w-4 h-4 text-emerald-700" />
+                    </div>
+                    <h3 className="text-base font-bold text-slate-900 group-hover:text-blue-600 transition-colors">
+                      {tr('Modo Cliente', 'Customer Mode')}
+                    </h3>
+                    <p className="text-xs text-slate-500 leading-relaxed">
+                      {tr('Escáner de códigos QR y EAN-13, y catálogos online con precios de cliente.', 'QR & EAN-13 barcode scanner and client online catalogs.')}
+                    </p>
+                  </div>
+                  <span className="text-xs font-semibold text-blue-700 inline-flex items-center gap-1">
+                    {tr('Entrar como cliente →', 'Enter as customer →')}
                   </span>
-                  <Camera className="w-5 h-5 text-emerald-700 shrink-0" />
-                </div>
+                </button>
 
-                <h2 className="text-xl font-bold text-slate-900">
-                  {tr('Escanear QR y códigos de barras (Sin iniciar sesión)', 'Scan QR & barcodes (No sign-in required)')}
-                </h2>
-
-                <p className="text-sm text-slate-600 leading-relaxed">
-                  {tr(
-                    'Entra al instante al escáner de productos por cámara y consulta de códigos EAN-13 / QR sin necesidad de iniciar sesión ni crear cuenta.',
-                    'Instantly open the camera product scanner and EAN-13 / QR barcode lookup without signing in or creating an account.'
-                  )}
-                </p>
+                {/* Option 2: Modo tienda */}
+                <button
+                  type="button"
+                  onClick={enterLocalMode}
+                  className="bg-white border border-slate-200 hover:border-slate-300 rounded-xl p-5 text-left flex flex-col justify-between gap-4 transition-colors group shadow-sm"
+                >
+                  <div className="space-y-1">
+                    <div className="flex items-center justify-between">
+                      <span className="text-xs font-semibold text-slate-500">
+                        {tr('Sin cuenta', 'No account')}
+                      </span>
+                      <HardDrive className="w-4 h-4 text-slate-700" />
+                    </div>
+                    <h3 className="text-base font-bold text-slate-900 group-hover:text-blue-600 transition-colors">
+                      {tr('Modo Tienda', 'Store Mode')}
+                    </h3>
+                    <p className="text-xs text-slate-500 leading-relaxed">
+                      {tr('Gestor PIM local en el navegador para crear productos y etiquetas.', 'Local browser PIM manager to create products and labels.')}
+                    </p>
+                  </div>
+                  <span className="text-xs font-semibold text-blue-700 inline-flex items-center gap-1">
+                    {tr('Entrar como tienda →', 'Enter as store →')}
+                  </span>
+                </button>
               </div>
-
-              <button
-                type="button"
-                onClick={() => void enterPublicScannerMode()}
-                className="w-full min-h-[48px] px-5 py-3 text-sm font-semibold text-white bg-emerald-700 hover:bg-emerald-800 rounded-xl transition-colors inline-flex items-center justify-center gap-2"
-              >
-                <Camera className="w-4 h-4" />
-                <span>{tr('Abrir escáner público (Sin cuenta)', 'Open public scanner (No account)')}</span>
-              </button>
-            </section>
+            </div>
           </div>
         </main>
       </div>

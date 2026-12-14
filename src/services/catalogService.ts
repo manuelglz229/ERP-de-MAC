@@ -26,6 +26,7 @@ import type {
   Manufacturer,
   Product,
   ProductSupplier,
+  ProductVariant,
   PublicCatalog,
   PublicCatalogProductSnapshot,
   SavedFilter,
@@ -323,6 +324,8 @@ async function fetchUserCollection<T>(colName: string, uid: string, maxDocs = 30
   }
 }
 
+const OFFLINE_CACHE_KEY = 'cataloglab_offline_store_cache_v1';
+
 export async function loadAllCatalogData(uid = LOCAL_OWNER_ID): Promise<CatalogDataset> {
   if (currentStorageMode === 'local') {
     const existing = readStoredDataset();
@@ -332,70 +335,94 @@ export async function loadAllCatalogData(uid = LOCAL_OWNER_ID): Promise<CatalogD
     return empty;
   }
 
-  const [
-    wsSnap,
-    products,
-    categories,
-    brands,
-    manufacturers,
-    suppliers,
-    productSuppliers,
-    sellers,
-    clientGroups,
-    clients,
-    stores,
-    distributors,
-    tariffs,
-    documents,
-    savedFilters,
-    auditLogs,
-    digitalCatalogs,
-  ] = await Promise.all([
-    (async () => {
-      try {
-        const s = await getDoc(doc(db, 'workspaces', uid));
-        return s.exists() ? ({ id: s.id, ...s.data() } as WorkspaceConfig) : null;
-      } catch (error) {
-        handleFirestoreError(error, OperationType.GET, `workspaces/${uid}`);
-      }
-    })(),
-    fetchUserCollection<Product>('products', uid, 300),
-    fetchUserCollection<CategoryNode>('categories', uid, 300),
-    fetchUserCollection<Brand>('brands', uid, 200),
-    fetchUserCollection<Manufacturer>('manufacturers', uid, 200),
-    fetchUserCollection<Supplier>('suppliers', uid, 200),
-    fetchUserCollection<ProductSupplier>('productSuppliers', uid, 400),
-    fetchUserCollection<Seller>('sellers', uid, 150),
-    fetchUserCollection<ClientGroup>('clientGroups', uid, 150),
-    fetchUserCollection<Client>('clients', uid, 250),
-    fetchUserCollection<Store>('stores', uid, 250),
-    fetchUserCollection<Distributor>('distributors', uid, 150),
-    fetchUserCollection<Tariff>('tariffs', uid, 150),
-    fetchUserCollection<CatalogDocument>('documents', uid, 200),
-    fetchUserCollection<SavedFilter>('savedFilters', uid, 100),
-    fetchUserCollection<AuditLog>('auditLogs', uid, 150),
-    fetchUserCollection<DigitalCatalog>('digitalCatalogs', uid, 100),
-  ]);
+  try {
+    const [
+      wsSnap,
+      products,
+      categories,
+      brands,
+      manufacturers,
+      suppliers,
+      productSuppliers,
+      sellers,
+      clientGroups,
+      clients,
+      stores,
+      distributors,
+      tariffs,
+      documents,
+      savedFilters,
+      auditLogs,
+      digitalCatalogs,
+    ] = await Promise.all([
+      (async () => {
+        try {
+          const s = await getDoc(doc(db, 'workspaces', uid));
+          return s.exists() ? ({ id: s.id, ...s.data() } as WorkspaceConfig) : null;
+        } catch (error) {
+          handleFirestoreError(error, OperationType.GET, `workspaces/${uid}`);
+        }
+      })(),
+      fetchUserCollection<Product>('products', uid, 300),
+      fetchUserCollection<CategoryNode>('categories', uid, 300),
+      fetchUserCollection<Brand>('brands', uid, 200),
+      fetchUserCollection<Manufacturer>('manufacturers', uid, 200),
+      fetchUserCollection<Supplier>('suppliers', uid, 200),
+      fetchUserCollection<ProductSupplier>('productSuppliers', uid, 400),
+      fetchUserCollection<Seller>('sellers', uid, 150),
+      fetchUserCollection<ClientGroup>('clientGroups', uid, 150),
+      fetchUserCollection<Client>('clients', uid, 250),
+      fetchUserCollection<Store>('stores', uid, 250),
+      fetchUserCollection<Distributor>('distributors', uid, 150),
+      fetchUserCollection<Tariff>('tariffs', uid, 150),
+      fetchUserCollection<CatalogDocument>('documents', uid, 200),
+      fetchUserCollection<SavedFilter>('savedFilters', uid, 100),
+      fetchUserCollection<AuditLog>('auditLogs', uid, 150),
+      fetchUserCollection<DigitalCatalog>('digitalCatalogs', uid, 100),
+    ]);
 
-  return {
-    workspace: wsSnap,
-    products,
-    categories,
-    brands,
-    manufacturers,
-    suppliers,
-    productSuppliers,
-    sellers,
-    clientGroups,
-    clients,
-    stores,
-    distributors,
-    tariffs,
-    documents,
-    savedFilters,
-    auditLogs,
-    digitalCatalogs,
-  };
+    const dataset: CatalogDataset = {
+      workspace: wsSnap,
+      products,
+      categories,
+      brands,
+      manufacturers,
+      suppliers,
+      productSuppliers,
+      sellers,
+      clientGroups,
+      clients,
+      stores,
+      distributors,
+      tariffs,
+      documents,
+      savedFilters,
+      auditLogs,
+      digitalCatalogs,
+    };
+
+    // Cache to offline storage so scanner works offline
+    try {
+      window.localStorage.setItem(OFFLINE_CACHE_KEY, JSON.stringify(dataset));
+    } catch {
+      // ignore quota exceeded for cache
+    }
+
+    return dataset;
+  } catch (err) {
+    // If offline or cloud load fails, fallback to offline cache or local storage dataset
+    const cached = window.localStorage.getItem(OFFLINE_CACHE_KEY);
+    if (cached) {
+      try {
+        return JSON.parse(cached) as CatalogDataset;
+      } catch {
+        // fallback
+      }
+    }
+    const localExisting = readStoredDataset();
+    if (localExisting) return localExisting;
+    throw err;
+  }
 }
 
 export async function resetLocalCatalogData(): Promise<CatalogDataset> {
@@ -2022,3 +2049,92 @@ export async function deleteDemoDataset(dataset: CatalogDataset): Promise<void> 
     'Eliminados los registros de demostración en Firestore.'
   );
 }
+
+export async function searchProductAcrossPublicCatalogs(code: string): Promise<{ product: Product; variant?: ProductVariant; catalogName: string } | null> {
+  const needle = code.trim().toLowerCase();
+  if (!needle) return null;
+
+  try {
+    const snap = await getDocs(collection(db, 'publicCatalogs'));
+    for (const docSnap of snap.docs) {
+      const data = docSnap.data() as PublicCatalog;
+      if (!data.published || !Array.isArray(data.items)) continue;
+      for (const item of data.items) {
+        if (!item) continue;
+        if (
+          (item.ean13 || '').trim().toLowerCase() === needle ||
+          (item.sku || '').trim().toLowerCase() === needle ||
+          (item.internalRef || '').trim().toLowerCase() === needle ||
+          item.id.toLowerCase() === needle
+        ) {
+          const productObj: Product = {
+            id: item.id,
+            ownerId: data.ownerId,
+            name: item.name,
+            shortDescription: item.shortDescription,
+            longDescription: item.longDescription,
+            sku: item.sku,
+            ean13: item.ean13,
+            internalRef: item.internalRef,
+            status: item.status,
+            salePrice: item.salePrice,
+            vatRate: item.vatRate || 21,
+            discountPct: item.discountPct || 0,
+            currency: item.currency || 'EUR',
+            salesUnit: item.salesUnit,
+            mainImageUrl: item.mainImageUrl,
+            galleryUrls: item.galleryUrls || [],
+            specifications: item.specifications || [],
+            technicalFeatures: item.technicalFeatures,
+            variants: item.variants || [],
+            material: item.material,
+            dimensions: item.dimensions,
+            color: item.color,
+            createdAt: new Date().toISOString(),
+            updatedAt: new Date().toISOString(),
+          };
+          return { product: productObj, catalogName: data.name };
+        }
+        const matchedVar = (item.variants || []).find(
+          (v: ProductVariant) =>
+            v.active &&
+            ((v.ean13 || '').trim().toLowerCase() === needle ||
+              (v.sku || '').trim().toLowerCase() === needle)
+        );
+        if (matchedVar) {
+          const productObj: Product = {
+            id: item.id,
+            ownerId: data.ownerId,
+            name: item.name,
+            shortDescription: item.shortDescription,
+            longDescription: item.longDescription,
+            sku: item.sku,
+            ean13: item.ean13,
+            internalRef: item.internalRef,
+            status: item.status,
+            salePrice: item.salePrice,
+            vatRate: item.vatRate || 21,
+            discountPct: item.discountPct || 0,
+            currency: item.currency || 'EUR',
+            salesUnit: item.salesUnit,
+            mainImageUrl: item.mainImageUrl,
+            galleryUrls: item.galleryUrls || [],
+            specifications: item.specifications || [],
+            technicalFeatures: item.technicalFeatures,
+            variants: item.variants || [],
+            material: item.material,
+            dimensions: item.dimensions,
+            color: item.color,
+            createdAt: new Date().toISOString(),
+            updatedAt: new Date().toISOString(),
+          };
+          return { product: productObj, variant: matchedVar, catalogName: data.name };
+        }
+      }
+    }
+  } catch (err) {
+    console.warn('Public catalog search error:', err);
+  }
+  return null;
+}
+
