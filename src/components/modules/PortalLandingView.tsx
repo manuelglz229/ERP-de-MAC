@@ -9,6 +9,7 @@ import {
   LogOut,
   Package,
 } from 'lucide-react';
+import { LanguageSwitcher, useI18n } from '../../i18n/I18nContext';
 import type { CatalogDataset } from '../../types/catalog';
 
 interface PortalLandingViewProps {
@@ -32,12 +33,13 @@ export const PortalLandingView: React.FC<PortalLandingViewProps> = ({
   onSwitchToGate,
   onSignOut,
 }) => {
+  const { tr } = useI18n();
   const [imgFailed, setImgFailed] = useState(false);
 
   const isLocal = storageMode === 'local';
   const companyName =
     dataset.workspace?.companyName ||
-    (isLocal ? 'Catálogo Local CatalogLab' : 'Catálogo CatalogLab');
+    (isLocal ? tr('Catálogo Local CatalogLab', 'CatalogLab Local Catalog') : tr('Catálogo CatalogLab', 'CatalogLab Catalog'));
   const activeProductCount = dataset.products.filter((p) => p.status !== 'archived').length;
 
   return (
@@ -53,14 +55,18 @@ export const PortalLandingView: React.FC<PortalLandingViewProps> = ({
             {isLocal ? (
               <>
                 <HardDrive className="w-3.5 h-3.5 text-slate-600 shrink-0" />
-                <span className="truncate font-medium text-slate-700">Modo local (navegador)</span>
+                <span className="truncate font-medium text-slate-700">
+                  {tr('Modo local (navegador)', 'Local mode (browser)')}
+                </span>
                 <span aria-hidden="true">·</span>
-                <span className="truncate">Sin base de datos externa</span>
+                <span className="truncate">{tr('Sin base de datos externa', 'No external database')}</span>
               </>
             ) : (
               <>
                 <Cloud className="w-3.5 h-3.5 text-blue-700 shrink-0" />
-                <span className="truncate font-medium text-slate-700">Modo normal (nube)</span>
+                <span className="truncate font-medium text-slate-700">
+                  {tr('Modo normal (nube)', 'Cloud mode')}
+                </span>
                 <span aria-hidden="true">·</span>
                 <span className="truncate">{userEmail}</span>
               </>
@@ -68,13 +74,14 @@ export const PortalLandingView: React.FC<PortalLandingViewProps> = ({
           </div>
 
           <div className="flex items-center gap-2 shrink-0">
+            <LanguageSwitcher compact />
             <button
               type="button"
               onClick={onSwitchToGate}
               className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium text-slate-700 bg-slate-100 hover:bg-slate-200 rounded-lg transition-colors whitespace-nowrap"
             >
               <ArrowLeftRight className="w-3.5 h-3.5" />
-              Cambiar modo
+              {tr('Cambiar modo', 'Switch mode')}
             </button>
 
             {!isLocal && onSignOut && (
@@ -84,7 +91,7 @@ export const PortalLandingView: React.FC<PortalLandingViewProps> = ({
                 className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium text-slate-700 bg-slate-100 hover:bg-slate-200 rounded-lg transition-colors whitespace-nowrap"
               >
                 <LogOut className="w-3.5 h-3.5" />
-                Cerrar sesión
+                {tr('Cerrar sesión', 'Sign out')}
               </button>
             )}
           </div>
@@ -100,20 +107,30 @@ export const PortalLandingView: React.FC<PortalLandingViewProps> = ({
                 {companyName}
                 <span aria-hidden="true"> · </span>
                 <span className="tabular-nums">
-                  {loadingData ? 'Cargando catálogo...' : `${activeProductCount} productos activos`}
+                  {loadingData
+                    ? tr('Cargando catálogo...', 'Loading catalog...')
+                    : `${activeProductCount} ${tr('productos activos', 'active products')}`}
                 </span>
                 <span aria-hidden="true"> · </span>
-                <span className="tabular-nums">{dataset.categories.length} categorías</span>
+                <span className="tabular-nums">
+                  {dataset.categories.length} {tr('categorías', 'categories')}
+                </span>
               </p>
 
               <h1 className="text-3xl sm:text-4xl lg:text-[2.75rem] font-bold text-slate-900 tracking-tight leading-[1.12] text-balance">
-                Elige cómo quieres entrar a tu catálogo
+                {tr('Elige cómo quieres entrar a tu catálogo', 'Choose how you want to open your catalog')}
               </h1>
 
               <p className="text-base text-slate-600 leading-relaxed max-w-2xl">
                 {isLocal
-                  ? 'Estás en modo local desde este navegador (sin permisos ni base de datos en la nube). Crea tus fichas, precios y códigos QR/EAN-13 desde cero como gestor o abre el escáner para leer con la cámara el código del producto.'
-                  : 'Tu catálogo está conectado a Firebase con tu cuenta de Google. Entra como gestor de tienda para administrar productos y tarifas o abre el modo escáner para consultar cualquier ficha.'}
+                  ? tr(
+                      'Estás en modo local desde este navegador (sin permisos ni base de datos en la nube). Crea tus fichas, precios y códigos QR/EAN-13 desde cero como gestor o abre el escáner para leer con la cámara el código del producto.',
+                      'You are in browser local mode (no external permissions or cloud database needed). Create product sheets, prices, and QR/EAN-13 codes from scratch as a manager, or open the scanner to read codes with your camera.'
+                    )
+                  : tr(
+                      'Tu catálogo está conectado a Firebase con tu cuenta de Google. Entra como gestor de tienda para administrar productos y tarifas o abre el modo escáner para consultar cualquier ficha.',
+                      'Your catalog is connected to Firebase with your Google account. Sign in as a store manager to administer products and pricing, or open scanner mode to look up any product sheet.'
+                    )}
               </p>
             </div>
           </div>
@@ -123,7 +140,10 @@ export const PortalLandingView: React.FC<PortalLandingViewProps> = ({
               {!imgFailed ? (
                 <img
                   src="/src/assets/images/hero_catalog_showroom_1797176686912.jpg"
-                  alt="Showroom comercial y punto de venta CatalogLab"
+                  alt={tr(
+                    'Showroom comercial y punto de venta CatalogLab',
+                    'CatalogLab retail showroom and point of sale'
+                  )}
                   referrerPolicy="no-referrer"
                   onError={() => setImgFailed(true)}
                   className="w-full h-full object-cover"
@@ -139,29 +159,37 @@ export const PortalLandingView: React.FC<PortalLandingViewProps> = ({
         </section>
 
         {/* Role Entry Cards */}
-        <section aria-label="Modos de acceso" className="grid grid-cols-1 md:grid-cols-2 gap-6">
+        <section
+          aria-label={tr('Modos de acceso', 'Access modes')}
+          className="grid grid-cols-1 md:grid-cols-2 gap-6"
+        >
           {/* Card 1: Store Manager ERP */}
           <div className="bg-white border border-slate-200 rounded-2xl p-6 sm:p-8 flex flex-col justify-between gap-6">
             <div className="space-y-3">
               <div className="flex items-center justify-between gap-4">
-                <span className="text-xs font-medium text-slate-500">01 · Administración ERP y PIM</span>
+                <span className="text-xs font-medium text-slate-500">
+                  {tr('01 · Administración ERP y PIM', '01 · ERP & PIM Administration')}
+                </span>
                 <Building2 className="w-5 h-5 text-slate-700 shrink-0" />
               </div>
 
               <h2 className="text-xl sm:text-2xl font-bold text-slate-900">
-                Gestor de la tienda
+                {tr('Gestor de la tienda', 'Store Manager')}
               </h2>
 
               <p className="text-sm text-slate-600 leading-relaxed">
-                Gestiona fichas completas de producto, códigos SKU, EAN-13 y QR descargable, categorías, marcas, proveedores de compra, tarifas comerciales y catálogos digitales.
+                {tr(
+                  'Gestiona fichas completas de producto, códigos SKU, EAN-13 y QR descargable, categorías, marcas, proveedores de compra, tarifas comerciales y catálogos digitales.',
+                  'Manage complete product sheets, SKU/EAN-13 codes and downloadable QR labels, categories, brands, suppliers, commercial price lists, and digital catalogs.'
+                )}
               </p>
 
               <p className="text-xs text-slate-500 pt-1">
-                Alta y edición de fichas
+                {tr('Alta y edición de fichas', 'Product authoring')}
                 <span aria-hidden="true"> · </span>
-                Tarifas y márgenes
+                {tr('Tarifas y márgenes', 'Pricing & margins')}
                 <span aria-hidden="true"> · </span>
-                Descarga QR y etiquetas
+                {tr('Descarga QR y etiquetas', 'QR & label export')}
               </p>
             </div>
 
@@ -170,7 +198,7 @@ export const PortalLandingView: React.FC<PortalLandingViewProps> = ({
               onClick={onEnterManager}
               className="w-full min-h-[48px] px-5 py-3 text-sm font-semibold text-white bg-slate-900 hover:bg-slate-800 rounded-xl transition-colors inline-flex items-center justify-center gap-2 whitespace-nowrap"
             >
-              <span>Entrar como gestor</span>
+              <span>{tr('Entrar como gestor', 'Enter as manager')}</span>
               <ArrowRight className="w-4 h-4" />
             </button>
           </div>
@@ -179,24 +207,29 @@ export const PortalLandingView: React.FC<PortalLandingViewProps> = ({
           <div className="bg-white border border-slate-200 rounded-2xl p-6 sm:p-8 flex flex-col justify-between gap-6">
             <div className="space-y-3">
               <div className="flex items-center justify-between gap-4">
-                <span className="text-xs font-medium text-blue-700">02 · Consulta rápida y escáner</span>
+                <span className="text-xs font-medium text-blue-700">
+                  {tr('02 · Consulta rápida y escáner', '02 · Quick lookup & scanner')}
+                </span>
                 <Camera className="w-5 h-5 text-blue-700 shrink-0" />
               </div>
 
               <h2 className="text-xl sm:text-2xl font-bold text-slate-900">
-                Cliente · Escáner de producto
+                {tr('Cliente · Escáner de producto', 'Customer · Product Scanner')}
               </h2>
 
               <p className="text-sm text-slate-600 leading-relaxed">
-                Escanea con la cámara el código QR o EAN-13 de cualquier artículo (puedes enseñar el QR descargado en tu móvil frente a la webcam del ordenador) para abrir al instante su ficha completa.
+                {tr(
+                  'Escanea con la cámara el código QR o EAN-13 de cualquier artículo (puedes enseñar el QR descargado en tu móvil frente a la webcam del ordenador) para abrir al instante su ficha completa.',
+                  'Scan any product QR or EAN-13 barcode with your camera (you can hold a downloaded QR code on your phone in front of the laptop webcam) to open its full sheet instantly.'
+                )}
               </p>
 
               <p className="text-xs text-slate-500 pt-1">
-                Lectura QR y EAN-13 por cámara
+                {tr('Lectura QR y EAN-13 por cámara', 'Camera QR & EAN-13 reading')}
                 <span aria-hidden="true"> · </span>
-                Ficha comercial
+                {tr('Ficha comercial', 'Product sheet')}
                 <span aria-hidden="true"> · </span>
-                Selector de variantes
+                {tr('Selector de variantes', 'Variant selector')}
               </p>
             </div>
 
@@ -206,7 +239,7 @@ export const PortalLandingView: React.FC<PortalLandingViewProps> = ({
               className="w-full min-h-[48px] px-5 py-3 text-sm font-semibold text-white bg-blue-700 hover:bg-blue-800 rounded-xl transition-colors inline-flex items-center justify-center gap-2 whitespace-nowrap"
             >
               <Camera className="w-4 h-4" />
-              <span>Escanear producto</span>
+              <span>{tr('Escanear producto', 'Scan product')}</span>
             </button>
           </div>
         </section>

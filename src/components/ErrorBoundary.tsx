@@ -1,5 +1,6 @@
 import React, { Component, type ErrorInfo, type ReactNode } from 'react';
 import { AlertTriangle, RefreshCw } from 'lucide-react';
+import { getCurrentLanguage } from '../i18n/I18nContext';
 
 interface Props {
   children: ReactNode;
@@ -17,7 +18,12 @@ export class ErrorBoundary extends Component<Props, State> {
   };
 
   public static getDerivedStateFromError(error: Error): State {
-    return { hasError: true, errorMessage: error.message || 'Error inesperado en la aplicación' };
+    const isEn = getCurrentLanguage() === 'en';
+    return {
+      hasError: true,
+      errorMessage:
+        error.message || (isEn ? 'Unexpected application error' : 'Error inesperado en la aplicación'),
+    };
   }
 
   public componentDidCatch(error: Error, errorInfo: ErrorInfo) {
@@ -26,14 +32,21 @@ export class ErrorBoundary extends Component<Props, State> {
 
   public render() {
     if (this.state.hasError) {
-      let displayMsg = 'Ocurrió un error inesperado al sincronizar con la base de datos.';
+      const isEn = getCurrentLanguage() === 'en';
+      let displayMsg = isEn
+        ? 'An unexpected error occurred while syncing with the database.'
+        : 'Ocurrió un error inesperado al sincronizar con la base de datos.';
       try {
         const parsed = JSON.parse(this.state.errorMessage);
         if (parsed?.operationType) {
-          displayMsg = 'No se pudo completar la operación solicitada. Verifica tu sesión e inténtalo de nuevo.';
+          displayMsg = isEn
+            ? 'Could not complete the requested operation. Please check your session and try again.'
+            : 'No se pudo completar la operación solicitada. Verifica tu sesión e inténtalo de nuevo.';
         }
       } catch {
-        displayMsg = 'Ocurrió un error inesperado en la interfaz. Recarga la aplicación para continuar.';
+        displayMsg = isEn
+          ? 'An unexpected interface error occurred. Reload the app to continue.'
+          : 'Ocurrió un error inesperado en la interfaz. Recarga la aplicación para continuar.';
       }
 
       return (
@@ -42,7 +55,7 @@ export class ErrorBoundary extends Component<Props, State> {
             <div className="flex items-center gap-3 text-rose-700">
               <AlertTriangle className="w-5 h-5 shrink-0" />
               <h2 className="text-base font-semibold text-slate-900">
-                Se ha producido un problema de sincronización
+                {isEn ? 'A synchronization problem occurred' : 'Se ha producido un problema de sincronización'}
               </h2>
             </div>
             <p className="text-sm text-slate-600 leading-relaxed break-words">{displayMsg}</p>
@@ -52,7 +65,7 @@ export class ErrorBoundary extends Component<Props, State> {
               className="inline-flex items-center gap-2 px-4 py-2 text-sm font-medium text-white bg-slate-900 rounded-lg hover:bg-slate-800 transition-colors"
             >
               <RefreshCw className="w-4 h-4" />
-              Recargar CatalogLab
+              {isEn ? 'Reload CatalogLab' : 'Recargar CatalogLab'}
             </button>
           </div>
         </div>

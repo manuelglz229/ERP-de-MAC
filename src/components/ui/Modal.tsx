@@ -1,5 +1,6 @@
 import React, { useEffect } from 'react';
 import { X } from 'lucide-react';
+import { useI18n } from '../../i18n/I18nContext';
 
 interface ModalProps {
   open: boolean;
@@ -22,6 +23,7 @@ export const Modal: React.FC<ModalProps> = ({
   bodyClassName,
   children,
 }) => {
+  const { tr } = useI18n();
   useEffect(() => {
     if (!open) return;
     const onKey = (e: KeyboardEvent) => {
@@ -63,7 +65,7 @@ export const Modal: React.FC<ModalProps> = ({
           <button
             type="button"
             onClick={onClose}
-            aria-label="Cerrar"
+            aria-label={tr('Cerrar', 'Close')}
             className="p-1.5 text-slate-500 hover:text-slate-900 hover:bg-slate-100 rounded-lg transition-colors shrink-0"
           >
             <X className="w-4 h-4" />

@@ -1,42 +1,47 @@
 import JsBarcode from 'jsbarcode';
+import { getCurrentLanguage } from '../i18n/I18nContext';
 
 export interface Gs1CountryPrefixOption {
   prefix: string;
   country: string;
+  countryEn?: string;
   rangeLabel: string;
+  rangeLabelEn?: string;
   aliases?: string[];
 }
 
 export const GS1_COUNTRY_PREFIXES: Gs1CountryPrefixOption[] = [
-  { prefix: '840', country: 'España', rangeLabel: '84 (GS1 España)' },
-  { prefix: '560', country: 'Portugal', rangeLabel: '560 (GS1 Portugal)' },
-  { prefix: '300', country: 'Francia', rangeLabel: '30–37 (GS1 Francia)' },
-  { prefix: '800', country: 'Italia', rangeLabel: '80–83 (GS1 Italia)' },
-  { prefix: '400', country: 'Alemania', rangeLabel: '40–44 (GS1 Alemania)' },
-  { prefix: '500', country: 'Reino Unido', rangeLabel: '50 (GS1 Reino Unido)' },
-  { prefix: '540', country: 'Bélgica', rangeLabel: '54 (GS1 Bélgica / Lux.)', aliases: ['Bélgica', 'Luxemburgo'] },
-  { prefix: '870', country: 'Países Bajos', rangeLabel: '87 (GS1 Países Bajos)' },
-  { prefix: '760', country: 'Suiza', rangeLabel: '76 (GS1 Suiza)' },
-  { prefix: '900', country: 'Austria', rangeLabel: '90–91 (GS1 Austria)' },
-  { prefix: '570', country: 'Dinamarca', rangeLabel: '57 (GS1 Dinamarca)' },
-  { prefix: '730', country: 'Suecia', rangeLabel: '73 (GS1 Suecia)' },
-  { prefix: '700', country: 'Noruega', rangeLabel: '70 (GS1 Noruega)' },
-  { prefix: '640', country: 'Finlandia', rangeLabel: '64 (GS1 Finlandia)' },
-  { prefix: '590', country: 'Polonia', rangeLabel: '590 (GS1 Polonia)' },
-  { prefix: '539', country: 'Irlanda', rangeLabel: '539 (GS1 Irlanda)' },
+  { prefix: '840', country: 'España', countryEn: 'Spain', rangeLabel: '84 (GS1 España)', rangeLabelEn: '84 (GS1 Spain)', aliases: ['Spain'] },
+  { prefix: '560', country: 'Portugal', countryEn: 'Portugal', rangeLabel: '560 (GS1 Portugal)' },
+  { prefix: '300', country: 'Francia', countryEn: 'France', rangeLabel: '30–37 (GS1 Francia)', rangeLabelEn: '30–37 (GS1 France)', aliases: ['France'] },
+  { prefix: '800', country: 'Italia', countryEn: 'Italy', rangeLabel: '80–83 (GS1 Italia)', rangeLabelEn: '80–83 (GS1 Italy)', aliases: ['Italy'] },
+  { prefix: '400', country: 'Alemania', countryEn: 'Germany', rangeLabel: '40–44 (GS1 Alemania)', rangeLabelEn: '40–44 (GS1 Germany)', aliases: ['Germany'] },
+  { prefix: '500', country: 'Reino Unido', countryEn: 'United Kingdom', rangeLabel: '50 (GS1 Reino Unido)', rangeLabelEn: '50 (GS1 United Kingdom)', aliases: ['United Kingdom', 'UK'] },
+  { prefix: '540', country: 'Bélgica', countryEn: 'Belgium', rangeLabel: '54 (GS1 Bélgica / Lux.)', rangeLabelEn: '54 (GS1 Belgium / Lux.)', aliases: ['Bélgica', 'Luxemburgo', 'Belgium', 'Luxembourg'] },
+  { prefix: '870', country: 'Países Bajos', countryEn: 'Netherlands', rangeLabel: '87 (GS1 Países Bajos)', rangeLabelEn: '87 (GS1 Netherlands)', aliases: ['Netherlands'] },
+  { prefix: '760', country: 'Suiza', countryEn: 'Switzerland', rangeLabel: '76 (GS1 Suiza)', rangeLabelEn: '76 (GS1 Switzerland)', aliases: ['Switzerland'] },
+  { prefix: '900', country: 'Austria', countryEn: 'Austria', rangeLabel: '90–91 (GS1 Austria)' },
+  { prefix: '570', country: 'Dinamarca', countryEn: 'Denmark', rangeLabel: '57 (GS1 Dinamarca)', rangeLabelEn: '57 (GS1 Denmark)', aliases: ['Denmark'] },
+  { prefix: '730', country: 'Suecia', countryEn: 'Sweden', rangeLabel: '73 (GS1 Suecia)', rangeLabelEn: '73 (GS1 Sweden)', aliases: ['Sweden'] },
+  { prefix: '700', country: 'Noruega', countryEn: 'Norway', rangeLabel: '70 (GS1 Noruega)', rangeLabelEn: '70 (GS1 Norway)', aliases: ['Norway'] },
+  { prefix: '640', country: 'Finlandia', countryEn: 'Finland', rangeLabel: '64 (GS1 Finlandia)', rangeLabelEn: '64 (GS1 Finland)', aliases: ['Finland'] },
+  { prefix: '590', country: 'Polonia', countryEn: 'Poland', rangeLabel: '590 (GS1 Polonia)', rangeLabelEn: '590 (GS1 Poland)', aliases: ['Poland'] },
+  { prefix: '539', country: 'Irlanda', countryEn: 'Ireland', rangeLabel: '539 (GS1 Irlanda)', rangeLabelEn: '539 (GS1 Ireland)', aliases: ['Ireland'] },
   {
     prefix: '000',
     country: 'Estados Unidos / Canadá',
+    countryEn: 'United States / Canada',
     rangeLabel: '00–13 (GS1 Norteamérica)',
-    aliases: ['Estados Unidos', 'Canadá', 'EE. UU.', 'USA'],
+    rangeLabelEn: '00–13 (GS1 North America)',
+    aliases: ['Estados Unidos', 'Canadá', 'EE. UU.', 'USA', 'United States', 'Canada'],
   },
-  { prefix: '750', country: 'México', rangeLabel: '750 (GS1 México)' },
-  { prefix: '789', country: 'Brasil', rangeLabel: '789–790 (GS1 Brasil)' },
-  { prefix: '690', country: 'China', rangeLabel: '690–699 (GS1 China)' },
-  { prefix: '450', country: 'Japón', rangeLabel: '45 / 49 (GS1 Japón)' },
-  { prefix: '880', country: 'Corea del Sur', rangeLabel: '880 (GS1 Corea del Sur)' },
-  { prefix: '890', country: 'India', rangeLabel: '890 (GS1 India)' },
-  { prefix: '868', country: 'Turquía', rangeLabel: '868–869 (GS1 Turquía)' },
+  { prefix: '750', country: 'México', countryEn: 'Mexico', rangeLabel: '750 (GS1 México)', rangeLabelEn: '750 (GS1 Mexico)', aliases: ['Mexico'] },
+  { prefix: '789', country: 'Brasil', countryEn: 'Brazil', rangeLabel: '789–790 (GS1 Brasil)', rangeLabelEn: '789–790 (GS1 Brazil)', aliases: ['Brazil'] },
+  { prefix: '690', country: 'China', countryEn: 'China', rangeLabel: '690–699 (GS1 China)' },
+  { prefix: '450', country: 'Japón', countryEn: 'Japan', rangeLabel: '45 / 49 (GS1 Japón)', rangeLabelEn: '45 / 49 (GS1 Japan)', aliases: ['Japan'] },
+  { prefix: '880', country: 'Corea del Sur', countryEn: 'South Korea', rangeLabel: '880 (GS1 Corea del Sur)', rangeLabelEn: '880 (GS1 South Korea)', aliases: ['South Korea'] },
+  { prefix: '890', country: 'India', countryEn: 'India', rangeLabel: '890 (GS1 India)' },
+  { prefix: '868', country: 'Turquía', countryEn: 'Turkey', rangeLabel: '868–869 (GS1 Turquía)', rangeLabelEn: '868–869 (GS1 Turkey)', aliases: ['Turkey'] },
 ];
 
 function normalizeText(value: string): string {
@@ -101,22 +106,31 @@ export function computeEan13CheckDigit(first12: string): string {
  * Validates whether a string is a structurally valid EAN-13 (GTIN-13) code with valid Modulo 10 check digit.
  */
 export function validateEan13(code: string): { valid: boolean; reason?: string; gs1Country?: string } {
+  const isEn = getCurrentLanguage() === 'en';
   const clean = code.trim();
   if (!/^\d{13}$/.test(clean)) {
-    return { valid: false, reason: 'El código EAN-13 debe tener exactamente 13 dígitos numéricos.' };
+    return {
+      valid: false,
+      reason: isEn
+        ? 'EAN-13 code must contain exactly 13 numeric digits.'
+        : 'El código EAN-13 debe tener exactamente 13 dígitos numéricos.',
+    };
   }
   const expectedCheck = computeEan13CheckDigit(clean.slice(0, 12));
   if (clean[12] !== expectedCheck) {
     return {
       valid: false,
-      reason: `Dígito de control inválido (esperado ${expectedCheck}, recibido ${clean[12]}).`,
+      reason: isEn
+        ? `Invalid check digit (expected ${expectedCheck}, received ${clean[12]}).`
+        : `Dígito de control inválido (esperado ${expectedCheck}, recibido ${clean[12]}).`,
     };
   }
   const p2 = clean.slice(0, 2);
   const p3 = clean.slice(0, 3);
-  const matchedCountry =
-    GS1_COUNTRY_PREFIXES.find((c) => c.prefix === p3)?.country ||
-    (p2 === '84' ? 'España' : undefined);
+  const matchedEntry = GS1_COUNTRY_PREFIXES.find((c) => c.prefix === p3);
+  const matchedCountry = matchedEntry
+    ? (isEn ? matchedEntry.countryEn || matchedEntry.country : matchedEntry.country)
+    : (p2 === '84' ? (isEn ? 'Spain' : 'España') : undefined);
   return { valid: true, gs1Country: matchedCountry };
 }
 

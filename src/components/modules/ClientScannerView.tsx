@@ -8,6 +8,7 @@ import {
   Package,
   Search,
 } from 'lucide-react';
+import { LanguageSwitcher, useI18n } from '../../i18n/I18nContext';
 import type { CatalogDataset, Product, ProductVariant } from '../../types/catalog';
 import { computePriceWithVat, formatCurrency } from '../../utils/formatters';
 import { sanitizeDownloadHref, sanitizeMediaSrc } from '../../utils/urlSecurity';
@@ -28,6 +29,7 @@ export const ClientScannerView: React.FC<ClientScannerViewProps> = ({
   onBackToLanding,
   onSwitchToManager,
 }) => {
+  const { tr } = useI18n();
   const [scannerOpen, setScannerOpen] = useState(false);
   const [manualQuery, setManualQuery] = useState('');
   const [lastScannedCode, setLastScannedCode] = useState('');
@@ -136,7 +138,6 @@ export const ClientScannerView: React.FC<ClientScannerViewProps> = ({
     );
   }, [visibleProducts, manualQuery, brandMap]);
 
-
   // Gallery photos for active product sheet
   const productGallery = useMemo(() => {
     if (!selectedProduct) return [];
@@ -164,21 +165,26 @@ export const ClientScannerView: React.FC<ClientScannerViewProps> = ({
             className="min-h-[44px] inline-flex items-center gap-1.5 text-xs font-medium text-slate-700 hover:text-slate-900 whitespace-nowrap shrink-0"
           >
             <ArrowLeft className="w-4 h-4" />
-            <span>{selectedProduct ? 'Escáner' : 'Cambiar modo'}</span>
+            <span>
+              {selectedProduct ? tr('Escáner', 'Scanner') : tr('Cambiar modo', 'Switch mode')}
+            </span>
           </button>
 
           <span className="text-base font-bold tracking-tight text-slate-900 font-display whitespace-nowrap truncate">
             CatalogLab
           </span>
 
-          <button
-            type="button"
-            onClick={onSwitchToManager}
-            className="min-h-[44px] inline-flex items-center gap-1.5 text-xs font-medium text-slate-600 hover:text-slate-900 whitespace-nowrap shrink-0"
-          >
-            <Building2 className="w-3.5 h-3.5" />
-            <span className="hidden sm:inline">Ir al Gestor</span>
-          </button>
+          <div className="flex items-center gap-2 shrink-0">
+            <LanguageSwitcher compact />
+            <button
+              type="button"
+              onClick={onSwitchToManager}
+              className="min-h-[44px] inline-flex items-center gap-1.5 text-xs font-medium text-slate-600 hover:text-slate-900 whitespace-nowrap shrink-0"
+            >
+              <Building2 className="w-3.5 h-3.5" />
+              <span className="hidden sm:inline">{tr('Ir al Gestor', 'Go to Manager')}</span>
+            </button>
+          </div>
         </div>
       </header>
 
@@ -190,19 +196,27 @@ export const ClientScannerView: React.FC<ClientScannerViewProps> = ({
             <section className="lg:col-span-5 bg-white border border-slate-200 rounded-2xl p-6 space-y-5">
               <div className="space-y-2">
                 <p className="text-xs font-medium text-blue-700">
-                  {dataset.workspace?.companyName || 'Consulta en tienda'}
+                  {dataset.workspace?.companyName || tr('Consulta en tienda', 'In-store lookup')}
                   {' · '}
-                  {storageMode === 'local' ? 'Modo local (navegador)' : 'Modo nube'}
+                  {storageMode === 'local'
+                    ? tr('Modo local (navegador)', 'Local mode (browser)')
+                    : tr('Modo nube', 'Cloud mode')}
                 </p>
                 <h1 className="text-2xl sm:text-3xl font-bold text-slate-900 tracking-tight text-balance">
-                  Escanea un producto para ver su ficha
+                  {tr('Escanea un producto para ver su ficha', 'Scan a product to view its sheet')}
                 </h1>
                 <p className="text-sm text-slate-600 leading-relaxed">
-                  Apunta hacia la cámara el código QR descargado en tu móvil o un código de barras EAN-13 para abrir al instante su precio, variantes y datos técnicos.
+                  {tr(
+                    'Apunta hacia la cámara el código QR descargado en tu móvil o un código de barras EAN-13 para abrir al instante su precio, variantes y datos técnicos.',
+                    'Point the downloaded QR code on your phone or an EAN-13 barcode at the camera to open its price, variants, and technical specs instantly.'
+                  )}
                 </p>
                 {storageMode === 'local' && (
                   <p className="text-xs text-slate-500 bg-slate-50 border border-slate-200 rounded-xl px-3 py-2">
-                    En modo local lee los productos guardados en este navegador: puedes descargar el QR del producto desde el Gestor, abrirlo en tu móvil y enseñárselo a la webcam de este ordenador.
+                    {tr(
+                      'En modo local lee los productos guardados en este navegador: puedes descargar el QR del producto desde el Gestor, abrirlo en tu móvil y enseñárselo a la webcam de este ordenador.',
+                      'In local mode it reads products stored in this browser: you can download a product QR from the Manager, open it on your phone, and show it to this computer’s webcam.'
+                    )}
                   </p>
                 )}
               </div>
@@ -213,7 +227,7 @@ export const ClientScannerView: React.FC<ClientScannerViewProps> = ({
                 className="w-full min-h-[56px] px-5 py-3.5 text-base font-semibold text-white bg-blue-700 hover:bg-blue-800 active:scale-[0.99] rounded-xl transition-all inline-flex items-center justify-center gap-2.5 shadow-sm"
               >
                 <Camera className="w-5 h-5" />
-                <span>Escanear QR o código de barras</span>
+                <span>{tr('Escanear QR o código de barras', 'Scan QR or barcode')}</span>
               </button>
 
               <form
@@ -224,7 +238,10 @@ export const ClientScannerView: React.FC<ClientScannerViewProps> = ({
                 className="space-y-2 pt-3 border-t border-slate-100"
               >
                 <label htmlFor="client-code-search" className="block text-xs font-medium text-slate-700">
-                  O introduce el código o nombre del artículo
+                  {tr(
+                    'O introduce el código o nombre del artículo',
+                    'Or enter the product code or name'
+                  )}
                 </label>
                 <div className="flex gap-2">
                   <div className="relative flex-1 min-w-0">
@@ -237,7 +254,7 @@ export const ClientScannerView: React.FC<ClientScannerViewProps> = ({
                         setManualQuery(e.target.value);
                         if (notFoundCode) setNotFoundCode('');
                       }}
-                      placeholder="EAN-13, SKU o nombre..."
+                      placeholder={tr('EAN-13, SKU o nombre...', 'EAN-13, SKU or name...')}
                       className="w-full min-h-[44px] pl-9 pr-3 py-2 text-sm border border-slate-300 rounded-xl bg-white focus:outline-none focus:ring-2 focus:ring-blue-600"
                     />
                   </div>
@@ -245,7 +262,7 @@ export const ClientScannerView: React.FC<ClientScannerViewProps> = ({
                     type="submit"
                     className="min-h-[44px] px-4 py-2 text-sm font-medium text-white bg-slate-900 hover:bg-slate-800 rounded-xl whitespace-nowrap shrink-0"
                   >
-                    Ver ficha
+                    {tr('Ver ficha', 'View sheet')}
                   </button>
                 </div>
               </form>
@@ -253,10 +270,16 @@ export const ClientScannerView: React.FC<ClientScannerViewProps> = ({
               {notFoundCode && (
                 <div className="p-3.5 bg-rose-50 border border-rose-200 rounded-xl space-y-2">
                   <p className="text-xs font-semibold text-rose-900">
-                    Producto no encontrado para «{notFoundCode}»
+                    {tr(
+                      `Producto no encontrado para «${notFoundCode}»`,
+                      `No product found for "${notFoundCode}"`
+                    )}
                   </p>
                   <p className="text-xs text-rose-700">
-                    Comprueba que el código EAN-13 o SKU esté dado de alta en la tienda o prueba con otro producto de la lista.
+                    {tr(
+                      'Comprueba que el código EAN-13 o SKU esté dado de alta en la tienda o prueba con otro producto de la lista.',
+                      'Check that the EAN-13 or SKU code is registered in the store or select another product from the list.'
+                    )}
                   </p>
                 </div>
               )}
@@ -266,19 +289,21 @@ export const ClientScannerView: React.FC<ClientScannerViewProps> = ({
             <section className="lg:col-span-7 bg-white border border-slate-200 rounded-2xl overflow-hidden">
               <div className="px-5 py-4 border-b border-slate-200 flex items-center justify-between gap-4">
                 <div className="min-w-0">
-                  <h2 className="text-base font-semibold text-slate-900">Artículos en tienda</h2>
+                  <h2 className="text-base font-semibold text-slate-900">
+                    {tr('Artículos en tienda', 'Store items')}
+                  </h2>
                   <p className="text-xs text-slate-500">
-                    Toca cualquier producto para abrir su ficha móvil
+                    {tr('Toca cualquier producto para abrir su ficha móvil', 'Tap any product to open its mobile sheet')}
                   </p>
                 </div>
                 <span className="text-xs font-medium text-slate-500 tabular-nums shrink-0">
-                  {filteredQuickList.length} disponibles
+                  {filteredQuickList.length} {tr('disponibles', 'available')}
                 </span>
               </div>
 
               {loadingData && visibleProducts.length === 0 ? (
                 <div className="p-10 text-center text-sm text-slate-500">
-                  Cargando catálogo de la tienda...
+                  {tr('Cargando catálogo de la tienda...', 'Loading store catalog...')}
                 </div>
               ) : filteredQuickList.length === 0 ? (
                 <div className="p-8 text-center space-y-4">
@@ -286,13 +311,25 @@ export const ClientScannerView: React.FC<ClientScannerViewProps> = ({
                   <div className="space-y-1">
                     <p className="text-sm font-medium text-slate-800">
                       {visibleProducts.length === 0
-                        ? 'Aún no hay productos publicados en esta tienda'
-                        : 'Ningún producto coincide con tu búsqueda'}
+                        ? tr(
+                            'Aún no hay productos publicados en esta tienda',
+                            'There are no products published in this store yet'
+                          )
+                        : tr(
+                            'Ningún producto coincide con tu búsqueda',
+                            'No products match your search'
+                          )}
                     </p>
                     <p className="text-xs text-slate-500">
                       {visibleProducts.length === 0
-                        ? 'Entra como gestor para dar de alta tu primer artículo o carga datos de prueba en Configuración.'
-                        : 'Prueba a borrar el filtro o escanear otro código.'}
+                        ? tr(
+                            'Entra como gestor para dar de alta tu primer artículo o carga datos de prueba en Configuración.',
+                            'Enter as manager to create your first item or load sample data in Settings.'
+                          )
+                        : tr(
+                            'Prueba a borrar el filtro o escanear otro código.',
+                            'Try clearing the filter or scanning another code.'
+                          )}
                     </p>
                   </div>
                   {visibleProducts.length === 0 && (
@@ -302,7 +339,7 @@ export const ClientScannerView: React.FC<ClientScannerViewProps> = ({
                         onClick={onSwitchToManager}
                         className="min-h-[44px] inline-flex items-center gap-2 px-4 py-2 text-xs font-medium text-white bg-slate-900 hover:bg-slate-800 rounded-xl"
                       >
-                        Ir al gestor ERP
+                        {tr('Ir al gestor ERP', 'Go to ERP manager')}
                       </button>
                     </div>
                   )}
@@ -335,7 +372,7 @@ export const ClientScannerView: React.FC<ClientScannerViewProps> = ({
                         <div className="flex-1 min-w-0">
                           <p className="text-sm font-semibold text-slate-900 truncate">{p.name}</p>
                           <p className="text-xs text-slate-500 truncate">
-                            {brandName || 'Sin marca'}
+                            {brandName || tr('Sin marca', 'No brand')}
                             {p.ean13 ? ` · EAN ${p.ean13}` : p.sku ? ` · SKU ${p.sku}` : ''}
                           </p>
                         </div>
@@ -343,7 +380,7 @@ export const ClientScannerView: React.FC<ClientScannerViewProps> = ({
                           <p className="text-sm font-bold text-slate-900 tabular-nums">
                             {formatCurrency(pvpWithVat, p.currency)}
                           </p>
-                          <p className="text-[11px] text-slate-400">IVA incl.</p>
+                          <p className="text-[11px] text-slate-400">{tr('IVA incl.', 'VAT incl.')}</p>
                         </div>
                         <ChevronRight className="w-4 h-4 text-slate-400 shrink-0" />
                       </button>
@@ -378,23 +415,23 @@ export const ClientScannerView: React.FC<ClientScannerViewProps> = ({
 
             const statusText =
               selectedProduct.status === 'active'
-                ? 'Disponible en tienda'
+                ? tr('Disponible en tienda', 'Available in store')
                 : selectedProduct.status === 'discontinued'
-                  ? 'Descatalogado'
-                  : 'Consultar disponibilidad';
+                  ? tr('Descatalogado', 'Discontinued')
+                  : tr('Consultar disponibilidad', 'Check availability');
 
             const techRows: { label: string; value: string }[] = [
-              { label: 'Modelo', value: selectedProduct.model || '' },
-              { label: 'Tipo', value: selectedProduct.productType || '' },
-              { label: 'Fabricante', value: manufacturerName || '' },
-              { label: 'Peso', value: selectedProduct.weight || '' },
-              { label: 'Dimensiones', value: selectedProduct.dimensions || '' },
-              { label: 'Material', value: selectedProduct.material || '' },
-              { label: 'Color', value: selectedProduct.color || '' },
-              { label: 'Unidad de medida', value: selectedProduct.unitOfMeasure || '' },
-              { label: 'Garantía', value: selectedProduct.warranty || '' },
-              { label: 'Origen', value: selectedProduct.originCountry || '' },
-              { label: 'Fabricación', value: selectedProduct.manufacturingCountry || '' },
+              { label: tr('Modelo', 'Model'), value: selectedProduct.model || '' },
+              { label: tr('Tipo', 'Type'), value: selectedProduct.productType || '' },
+              { label: tr('Fabricante', 'Manufacturer'), value: manufacturerName || '' },
+              { label: tr('Peso', 'Weight'), value: selectedProduct.weight || '' },
+              { label: tr('Dimensiones', 'Dimensions'), value: selectedProduct.dimensions || '' },
+              { label: tr('Material', 'Material'), value: selectedProduct.material || '' },
+              { label: tr('Color', 'Color'), value: selectedProduct.color || '' },
+              { label: tr('Unidad de medida', 'Unit of measure'), value: selectedProduct.unitOfMeasure || '' },
+              { label: tr('Garantía', 'Warranty'), value: selectedProduct.warranty || '' },
+              { label: tr('Origen', 'Origin'), value: selectedProduct.originCountry || '' },
+              { label: tr('Fabricación', 'Manufacturing country'), value: selectedProduct.manufacturingCountry || '' },
             ].filter((row) => row.value.trim().length > 0);
 
             const safeAttachments = (selectedProduct.attachments || [])
@@ -405,7 +442,8 @@ export const ClientScannerView: React.FC<ClientScannerViewProps> = ({
               <article className="space-y-6">
                 {lastScannedCode && (
                   <p className="text-xs text-slate-500 font-mono">
-                    Código consultado: <span className="text-slate-900 font-semibold">{lastScannedCode}</span>
+                    {tr('Código consultado:', 'Scanned code:')}{' '}
+                    <span className="text-slate-900 font-semibold">{lastScannedCode}</span>
                   </p>
                 )}
 
@@ -435,7 +473,7 @@ export const ClientScannerView: React.FC<ClientScannerViewProps> = ({
                             key={imgUrl}
                             type="button"
                             onClick={() => setActiveImageUrl(imgUrl)}
-                            aria-label={`Ver foto ${idx + 1}`}
+                            aria-label={tr(`Ver foto ${idx + 1}`, `View photo ${idx + 1}`)}
                             className={`w-14 h-14 rounded-xl border overflow-hidden shrink-0 transition-all ${
                               displayImage === imgUrl
                                 ? 'border-slate-900 ring-2 ring-slate-900/20'
@@ -444,7 +482,7 @@ export const ClientScannerView: React.FC<ClientScannerViewProps> = ({
                           >
                             <img
                               src={imgUrl}
-                              alt={`${selectedProduct.name} miniatura ${idx + 1}`}
+                              alt={`${selectedProduct.name} ${tr('miniatura', 'thumbnail')} ${idx + 1}`}
                               referrerPolicy="no-referrer"
                               className="w-full h-full object-cover"
                             />
@@ -459,7 +497,9 @@ export const ClientScannerView: React.FC<ClientScannerViewProps> = ({
                     <div className="bg-white border border-slate-200 rounded-2xl p-5 sm:p-6 space-y-4">
                       {/* Zero-Pill Metadata */}
                       <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-slate-500">
-                        <span className="font-medium text-slate-700">{brandName || 'Marca propia'}</span>
+                        <span className="font-medium text-slate-700">
+                          {brandName || tr('Marca propia', 'House brand')}
+                        </span>
                         {categoryPath && (
                           <>
                             <span aria-hidden="true">·</span>
@@ -494,7 +534,9 @@ export const ClientScannerView: React.FC<ClientScannerViewProps> = ({
                       {/* Price Display */}
                       <div className="pt-3 border-t border-slate-100 flex flex-wrap items-baseline justify-between gap-4">
                         <div>
-                          <p className="text-xs text-slate-500">Precio venta al público (IVA incl.)</p>
+                          <p className="text-xs text-slate-500">
+                            {tr('Precio venta al público (IVA incl.)', 'Retail price (VAT incl.)')}
+                          </p>
                           <div className="flex items-baseline gap-2.5 mt-0.5">
                             <span className="text-3xl font-bold text-slate-900 tabular-nums">
                               {formatCurrency(pvpWithVat, selectedProduct.currency)}
@@ -507,11 +549,14 @@ export const ClientScannerView: React.FC<ClientScannerViewProps> = ({
 
                         <div className="text-xs text-slate-500 tabular-nums space-y-0.5 sm:text-right">
                           <p>
-                            Base sin IVA: {formatCurrency(basePrice, selectedProduct.currency)} ({vatRate}% IVA)
+                            {tr('Base sin IVA:', 'Excl. VAT:')} {formatCurrency(basePrice, selectedProduct.currency)} ({vatRate}% {tr('IVA', 'VAT')})
                           </p>
                           {discountPct > 0 && (
                             <p className="text-emerald-700 font-medium">
-                              Incluye {discountPct}% de descuento aplicado
+                              {tr(
+                                `Incluye ${discountPct}% de descuento aplicado`,
+                                `Includes ${discountPct}% applied discount`
+                              )}
                             </p>
                           )}
                         </div>
@@ -522,7 +567,7 @@ export const ClientScannerView: React.FC<ClientScannerViewProps> = ({
                         <div className="pt-3 border-t border-slate-100 space-y-2.5">
                           <div className="flex items-center justify-between gap-2">
                             <span className="text-xs font-semibold text-slate-900">
-                              Opciones y acabados ({activeVariants.length})
+                              {tr('Opciones y acabados', 'Options & finishes')} ({activeVariants.length})
                             </span>
                             {selectedVariant && (
                               <button
@@ -533,7 +578,7 @@ export const ClientScannerView: React.FC<ClientScannerViewProps> = ({
                                 }}
                                 className="text-xs font-medium text-blue-700 hover:underline"
                               >
-                                Ver modelo base
+                                {tr('Ver modelo base', 'View base model')}
                               </button>
                             )}
                           </div>
@@ -575,7 +620,9 @@ export const ClientScannerView: React.FC<ClientScannerViewProps> = ({
                       <div className="bg-white border border-slate-200 rounded-2xl p-5 sm:p-6 space-y-4">
                         {selectedProduct.longDescription && (
                           <div className="space-y-1.5">
-                            <h2 className="text-sm font-semibold text-slate-900">Información del producto</h2>
+                            <h2 className="text-sm font-semibold text-slate-900">
+                              {tr('Información del producto', 'Product details')}
+                            </h2>
                             <p className="text-sm text-slate-600 leading-relaxed whitespace-pre-line">
                               {selectedProduct.longDescription}
                             </p>
@@ -583,7 +630,9 @@ export const ClientScannerView: React.FC<ClientScannerViewProps> = ({
                         )}
                         {selectedProduct.technicalFeatures && (
                           <div className="pt-3 border-t border-slate-100 space-y-1.5">
-                            <h3 className="text-xs font-semibold text-slate-900">Prestaciones destacadas</h3>
+                            <h3 className="text-xs font-semibold text-slate-900">
+                              {tr('Prestaciones destacadas', 'Key features')}
+                            </h3>
                             <p className="text-sm text-slate-600 leading-relaxed">
                               {selectedProduct.technicalFeatures}
                             </p>
@@ -595,7 +644,9 @@ export const ClientScannerView: React.FC<ClientScannerViewProps> = ({
                     {/* Technical Specifications Grid */}
                     {(techRows.length > 0 || (selectedProduct.specifications || []).length > 0) && (
                       <div className="bg-white border border-slate-200 rounded-2xl p-5 sm:p-6 space-y-3">
-                        <h2 className="text-sm font-semibold text-slate-900">Ficha técnica y logística</h2>
+                        <h2 className="text-sm font-semibold text-slate-900">
+                          {tr('Ficha técnica y logística', 'Technical & logistics specs')}
+                        </h2>
                         <dl className="divide-y divide-slate-100 text-sm">
                           {techRows.map((row) => (
                             <div key={row.label} className="py-2.5 flex items-center justify-between gap-4">
@@ -616,13 +667,17 @@ export const ClientScannerView: React.FC<ClientScannerViewProps> = ({
                     {/* Volume Tiers */}
                     {(selectedProduct.volumePrices || []).length > 0 && (
                       <div className="bg-white border border-slate-200 rounded-2xl p-5 sm:p-6 space-y-3">
-                        <h2 className="text-sm font-semibold text-slate-900">Descuentos por cantidad (sin IVA)</h2>
+                        <h2 className="text-sm font-semibold text-slate-900">
+                          {tr('Descuentos por cantidad (sin IVA)', 'Volume discounts (excl. VAT)')}
+                        </h2>
                         <div className="divide-y divide-slate-100 text-xs">
                           {(selectedProduct.volumePrices || []).map((tier, idx) => (
                             <div key={idx} className="py-2 flex items-center justify-between">
-                              <span className="text-slate-600 tabular-nums">A partir de {tier.minQty} uds.</span>
+                              <span className="text-slate-600 tabular-nums">
+                                {tr(`A partir de ${tier.minQty} uds.`, `From ${tier.minQty} units`)}
+                              </span>
                               <span className="font-semibold text-slate-900 font-mono tabular-nums">
-                                {formatCurrency(tier.price, selectedProduct.currency)} / ud.
+                                {formatCurrency(tier.price, selectedProduct.currency)} / {tr('ud.', 'unit')}
                               </span>
                             </div>
                           ))}
@@ -633,31 +688,35 @@ export const ClientScannerView: React.FC<ClientScannerViewProps> = ({
                     {/* Product Codes & Optional Barcode Visual */}
                     <div className="bg-white border border-slate-200 rounded-2xl p-5 sm:p-6 space-y-3">
                       <div className="flex items-center justify-between gap-4">
-                        <h2 className="text-sm font-semibold text-slate-900">Identificación y códigos</h2>
+                        <h2 className="text-sm font-semibold text-slate-900">
+                          {tr('Identificación y códigos', 'Identification & codes')}
+                        </h2>
                         {(displayEan || displaySku !== '—') && (
                           <button
                             type="button"
                             onClick={() => setShowBarcodeCard((prev) => !prev)}
                             className="text-xs font-medium text-blue-700 hover:underline whitespace-nowrap"
                           >
-                            {showBarcodeCard ? 'Ocultar códigos' : 'Ver QR y código de barras'}
+                            {showBarcodeCard
+                              ? tr('Ocultar códigos', 'Hide codes')
+                              : tr('Ver QR y código de barras', 'View QR & barcode')}
                           </button>
                         )}
                       </div>
 
                       <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs">
                         <div className="p-3 bg-slate-50 rounded-xl border border-slate-100">
-                          <span className="text-slate-500 block">SKU interno</span>
+                          <span className="text-slate-500 block">{tr('SKU interno', 'Internal SKU')}</span>
                           <span className="font-mono font-semibold text-slate-900 break-all">{displaySku}</span>
                         </div>
                         <div className="p-3 bg-slate-50 rounded-xl border border-slate-100">
                           <span className="text-slate-500 block">EAN-13</span>
                           <span className="font-mono font-semibold text-slate-900 tabular-nums">
-                            {displayEan || 'No asignado'}
+                            {displayEan || tr('No asignado', 'Not assigned')}
                           </span>
                         </div>
                         <div className="p-3 bg-slate-50 rounded-xl border border-slate-100">
-                          <span className="text-slate-500 block">Ref. interna</span>
+                          <span className="text-slate-500 block">{tr('Ref. interna', 'Internal ref.')}</span>
                           <span className="font-mono font-semibold text-slate-900">
                             {selectedProduct.internalRef || '—'}
                           </span>
@@ -680,7 +739,9 @@ export const ClientScannerView: React.FC<ClientScannerViewProps> = ({
                     {/* Technical Documents / Manuals */}
                     {safeAttachments.length > 0 && (
                       <div className="bg-white border border-slate-200 rounded-2xl p-5 sm:p-6 space-y-2.5">
-                        <h2 className="text-sm font-semibold text-slate-900">Documentación y manuales</h2>
+                        <h2 className="text-sm font-semibold text-slate-900">
+                          {tr('Documentación y manuales', 'Documentation & manuals')}
+                        </h2>
                         <div className="divide-y divide-slate-100">
                           {safeAttachments.map((att) => (
                             <a
@@ -694,7 +755,7 @@ export const ClientScannerView: React.FC<ClientScannerViewProps> = ({
                                 <span className="truncate">{att.name}</span>
                               </span>
                               <span className="text-blue-700 font-medium whitespace-nowrap shrink-0">
-                                Abrir documento
+                                {tr('Abrir documento', 'Open document')}
                               </span>
                             </a>
                           ))}
@@ -719,14 +780,14 @@ export const ClientScannerView: React.FC<ClientScannerViewProps> = ({
               className="flex-1 min-h-[48px] px-4 py-2.5 text-sm font-semibold text-white bg-blue-700 hover:bg-blue-800 active:scale-[0.99] rounded-xl inline-flex items-center justify-center gap-2 transition-all"
             >
               <Camera className="w-4 h-4" />
-              <span>Escanear otro producto</span>
+              <span>{tr('Escanear otro producto', 'Scan another product')}</span>
             </button>
             <button
               type="button"
               onClick={() => setSelectedProductId(null)}
               className="min-h-[48px] px-4 py-2.5 text-xs font-medium text-slate-700 bg-slate-100 hover:bg-slate-200 rounded-xl whitespace-nowrap shrink-0"
             >
-              Ver lista
+              {tr('Ver lista', 'View list')}
             </button>
           </div>
         </div>

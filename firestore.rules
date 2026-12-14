@@ -419,7 +419,7 @@ service cloud.firestore {
         && data.action in ['create', 'update', 'delete', 'archive', 'bulk_update', 'import', 'publish']
         && data.summary is string && data.summary.size() >= 1 && data.summary.size() <= 500
         && data.userEmail is string && data.userEmail.size() >= 1 && data.userEmail.size() <= 160
-        && (!('email' in request.auth.token) || data.userEmail == request.auth.token.email)
+        && (!('email' in request.auth.token) || !(request.auth.token.email is string) || data.userEmail.lower() == request.auth.token.email.lower())
         && data.createdAt is timestamp;
     }
 

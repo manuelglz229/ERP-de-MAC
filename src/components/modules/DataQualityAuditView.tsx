@@ -10,6 +10,7 @@ import {
   YAxis,
 } from 'recharts';
 import type { CatalogDataset } from '../../types/catalog';
+import { useI18n } from '../../i18n/I18nContext';
 import { analyzeDataQuality, exportRowsToSpreadsheet, formatCurrency, formatDate, toMillis } from '../../utils/formatters';
 import { ActionDropdown } from '../ui/ActionDropdown';
 import { ModuleGuideBanner } from '../ui/DidacticComponents';
@@ -19,6 +20,7 @@ interface DataQualityAuditViewProps {
 }
 
 export const DataQualityAuditView: React.FC<DataQualityAuditViewProps> = ({ dataset }) => {
+  const { tr } = useI18n();
   const [tab, setTab] = useState<'quality' | 'reports' | 'audit'>('quality');
   const quality = useMemo(() => analyzeDataQuality(dataset), [dataset]);
 
@@ -58,11 +60,11 @@ export const DataQualityAuditView: React.FC<DataQualityAuditViewProps> = ({ data
   const clientsByProvince = useMemo(() => {
     const map = new Map<string, number>();
     dataset.clients.forEach((c) => {
-      const prov = c.province || 'Sin provincia';
+      const prov = c.province || tr('Sin provincia', 'No province');
       map.set(prov, (map.get(prov) || 0) + 1);
     });
     return Array.from(map.entries()).map(([name, count]) => ({ name, count }));
-  }, [dataset.clients]);
+  }, [dataset.clients, tr]);
 
   const sortedAuditLogs = useMemo(
     () => [...dataset.auditLogs].sort((a, b) => toMillis(b.createdAt) - toMillis(a.createdAt)),
@@ -72,19 +74,19 @@ export const DataQualityAuditView: React.FC<DataQualityAuditViewProps> = ({ data
   const exportFullReport = (fmt: 'xlsx' | 'csv') => {
     exportRowsToSpreadsheet(
       dataset.products.map((p) => ({
-        Producto: p.name,
+        [tr('Producto', 'Product')]: p.name,
         SKU: p.sku || '',
-        Referencia: p.internalRef || '',
-        Categoria: dataset.categories.find((c) => c.id === p.categoryId)?.name || 'Sin categoría',
-        Marca: dataset.brands.find((b) => b.id === p.brandId)?.name || 'Sin marca',
-        PaisOrigen: p.originCountry || '',
-        Coste: p.costPrice || 0,
-        Venta: p.salePrice,
-        MargenPct: p.marginPct || 0,
-        Estado: p.status,
+        [tr('Referencia', 'Reference')]: p.internalRef || '',
+        [tr('Categoría', 'Category')]: dataset.categories.find((c) => c.id === p.categoryId)?.name || tr('Sin categoría', 'Uncategorized'),
+        [tr('Marca', 'Brand')]: dataset.brands.find((b) => b.id === p.brandId)?.name || tr('Sin marca', 'No brand'),
+        [tr('PaísOrigen', 'OriginCountry')]: p.originCountry || '',
+        [tr('Coste', 'Cost')]: p.costPrice || 0,
+        [tr('Venta', 'SalePrice')]: p.salePrice,
+        [tr('MargenPct', 'MarginPct')]: p.marginPct || 0,
+        [tr('Estado', 'Status')]: p.status,
       })),
-      'InformeCompleto',
-      'cataloglab-informe-analitico',
+      tr('InformeCompleto', 'FullReport'),
+      tr('cataloglab-informe-analitico', 'cataloglab-analytics-report'),
       fmt
     );
   };
@@ -93,30 +95,35 @@ export const DataQualityAuditView: React.FC<DataQualityAuditViewProps> = ({ data
     <div className="space-y-6">
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
         <div>
-          <h1 className="text-2xl font-bold text-slate-900">Calidad de Datos, Informes y Auditoría</h1>
+          <h1 className="text-2xl font-bold text-slate-900">
+            {tr('Calidad de Datos, Informes y Auditoría', 'Data Quality, Reports & Audit')}
+          </h1>
           <p className="text-sm text-slate-500 mt-1">
-            Control de integridad comercial, detección de duplicados, analítica del catálogo y registro de modificaciones
+            {tr(
+              'Control de integridad comercial, detección de duplicados, analítica del catálogo y registro de modificaciones',
+              'Commercial integrity control, duplicate detection, catalog analytics, and change history'
+            )}
           </p>
         </div>
         <ActionDropdown
-          label="Exportar informe"
+          label={tr('Exportar informe', 'Export report')}
           icon={Download}
           variant="primary"
           groups={[
             {
-              groupLabel: 'Formato de salida',
+              groupLabel: tr('Formato de salida', 'Output format'),
               items: [
                 {
                   id: 'rep-xlsx',
-                  label: 'Excel analítico (.xlsx)',
-                  description: 'Incluye costes, márgenes, SKU y clasificación',
+                  label: tr('Excel analítico (.xlsx)', 'Analytics Excel (.xlsx)'),
+                  description: tr('Incluye costes, márgenes, SKU y clasificación', 'Includes costs, margins, SKU, and classification'),
                   icon: Download,
                   onClick: () => exportFullReport('xlsx'),
                 },
                 {
                   id: 'rep-csv',
-                  label: 'Tabla CSV (.csv)',
-                  description: 'Compatible con hojas de cálculo y BI externo',
+                  label: tr('Tabla CSV (.csv)', 'CSV table (.csv)'),
+                  description: tr('Compatible con hojas de cálculo y BI externo', 'Compatible with spreadsheets and external BI tools'),
                   icon: Download,
                   onClick: () => exportFullReport('csv'),
                 },
@@ -127,12 +134,15 @@ export const DataQualityAuditView: React.FC<DataQualityAuditViewProps> = ({ data
       </div>
 
       <ModuleGuideBanner
-        title="¿Por qué se audita la calidad del dato en un PIM?"
-        summary="Un catálogo con SKUs duplicados, NIF erróneos o productos sin proveedor genera errores de facturación, roturas de stock y devoluciones en e-commerce."
+        title={tr('¿Por qué se audita la calidad del dato en un PIM?', 'Why audit data quality in a PIM?')}
+        summary={tr(
+          'Un catálogo con SKUs duplicados, NIF erróneos o productos sin proveedor genera errores de facturación, roturas de stock y devoluciones en e-commerce.',
+          'A catalog with duplicate SKUs, invalid tax IDs, or missing suppliers causes billing mistakes, stockouts, and e-commerce returns.'
+        )}
         takeaways={[
-          'Integridad automática: revisa campos obligatorios, duplicados y validaciones fiscales en tiempo real.',
-          'Analítica de márgenes: detecta líneas poco rentables (< 20%) antes de aplicar descuentos.',
-          'Trazabilidad (Audit Log): registra qué usuario creó, modificó o eliminó cada registro.',
+          tr('Integridad automática: revisa campos obligatorios, duplicados y validaciones fiscales en tiempo real.', 'Automated integrity: checks required fields, duplicates, and tax validations in real time.'),
+          tr('Analítica de márgenes: detecta líneas poco rentables (< 20%) antes de aplicar descuentos.', 'Margin analytics: spots low-margin lines (< 20%) before applying discounts.'),
+          tr('Trazabilidad (Audit Log): registra qué usuario creó, modificó o eliminó cada registro.', 'Traceability (Audit Log): tracks who created, updated, or deleted each record.'),
         ]}
       />
 
@@ -144,7 +154,7 @@ export const DataQualityAuditView: React.FC<DataQualityAuditViewProps> = ({ data
             tab === 'quality' ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-600'
           }`}
         >
-          Calidad e Integridad ({quality.integrityPct}%)
+          {tr('Calidad e Integridad', 'Quality & Integrity')} ({quality.integrityPct}%)
         </button>
         <button
           type="button"
@@ -153,7 +163,7 @@ export const DataQualityAuditView: React.FC<DataQualityAuditViewProps> = ({ data
             tab === 'reports' ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-600'
           }`}
         >
-          Informes y Estadísticas
+          {tr('Informes y Estadísticas', 'Reports & Statistics')}
         </button>
         <button
           type="button"
@@ -162,7 +172,7 @@ export const DataQualityAuditView: React.FC<DataQualityAuditViewProps> = ({ data
             tab === 'audit' ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-600'
           }`}
         >
-          Auditoría de Cambios ({sortedAuditLogs.length})
+          {tr('Auditoría de Cambios', 'Change Audit')} ({sortedAuditLogs.length})
         </button>
       </div>
 
@@ -172,31 +182,35 @@ export const DataQualityAuditView: React.FC<DataQualityAuditViewProps> = ({ data
             <div className="flex items-center gap-4">
               <ShieldCheck className="w-10 h-10 text-slate-900 shrink-0" />
               <div>
-                <p className="text-sm font-medium text-slate-500">Porcentaje de integridad de la base de datos</p>
+                <p className="text-sm font-medium text-slate-500">
+                  {tr('Porcentaje de integridad de la base de datos', 'Database integrity percentage')}
+                </p>
                 <p className="text-3xl font-bold text-slate-900 tabular-nums">{quality.integrityPct}%</p>
               </div>
             </div>
             <div className="text-sm text-slate-600 tabular-nums">
               {quality.totalIssues === 0 ? (
                 <span className="inline-flex items-center gap-1.5 text-emerald-700 font-medium">
-                  <CheckCircle2 className="w-4 h-4" /> Sin errores pendientes
+                  <CheckCircle2 className="w-4 h-4" /> {tr('Sin errores pendientes', 'No pending issues')}
                 </span>
               ) : (
-                <span className="text-amber-700 font-medium">{quality.totalIssues} incidencias detectadas</span>
+                <span className="text-amber-700 font-medium">
+                  {quality.totalIssues} {tr('incidencias detectadas', 'issues detected')}
+                </span>
               )}
             </div>
           </div>
 
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
             {[
-              { title: 'Productos sin categoría', items: quality.uncategorizedProducts.map((p) => p.name) },
-              { title: 'Productos sin proveedor', items: quality.productsWithoutSupplier.map((p) => p.name) },
-              { title: 'Productos sin SKU o referencia', items: quality.productsWithoutSkuOrRef.map((p) => p.name) },
-              { title: 'Productos con ficha incompleta', items: quality.incompleteProducts.map((i) => `${i.product.name} (${i.missing.join(', ')})`) },
-              { title: 'SKUs / Referencias / Productos duplicados', items: [...quality.duplicateSkus.map((s) => `SKU: ${s}`), ...quality.duplicateRefs.map((r) => `Ref: ${r}`), ...quality.duplicateProductNames.map((n) => `Producto: ${n}`)] },
-              { title: 'Clientes sin vendedor / Proveedores sin contacto', items: [...quality.clientsWithoutSeller.map((c) => `Cliente: ${c}`), ...quality.suppliersWithoutContact.map((s) => `Proveedor: ${s}`)] },
-              { title: 'NIF / CIF / VAT con formato inválido', items: quality.invalidTaxIds.map((t) => `${t.entityType} ${t.name}: ${t.taxId}`) },
-              { title: 'Productos descatalogados', items: quality.discontinuedProducts.map((p) => p.name) },
+              { title: tr('Productos sin categoría', 'Uncategorized products'), items: quality.uncategorizedProducts.map((p) => p.name) },
+              { title: tr('Productos sin proveedor', 'Products without supplier'), items: quality.productsWithoutSupplier.map((p) => p.name) },
+              { title: tr('Productos sin SKU o referencia', 'Products without SKU or reference'), items: quality.productsWithoutSkuOrRef.map((p) => p.name) },
+              { title: tr('Productos con ficha incompleta', 'Products with incomplete sheet'), items: quality.incompleteProducts.map((i) => `${i.product.name} (${i.missing.join(', ')})`) },
+              { title: tr('SKUs / Referencias / Productos duplicados', 'Duplicate SKUs / References / Products'), items: [...quality.duplicateSkus.map((s) => `SKU: ${s}`), ...quality.duplicateRefs.map((r) => `Ref: ${r}`), ...quality.duplicateProductNames.map((n) => `${tr('Producto', 'Product')}: ${n}`)] },
+              { title: tr('Clientes sin vendedor / Proveedores sin contacto', 'Clients without rep / Suppliers without contact'), items: [...quality.clientsWithoutSeller.map((c) => `${tr('Cliente', 'Client')}: ${c}`), ...quality.suppliersWithoutContact.map((s) => `${tr('Proveedor', 'Supplier')}: ${s}`)] },
+              { title: tr('NIF / CIF / VAT con formato inválido', 'Invalid Tax ID / VAT format'), items: quality.invalidTaxIds.map((t) => `${t.entityType} ${t.name}: ${t.taxId}`) },
+              { title: tr('Productos descatalogados', 'Discontinued products'), items: quality.discontinuedProducts.map((p) => p.name) },
             ].map((block) => (
               <div key={block.title} className="bg-white border border-slate-200 rounded-xl p-5 space-y-2">
                 <div className="flex items-center justify-between">
@@ -206,7 +220,7 @@ export const DataQualityAuditView: React.FC<DataQualityAuditViewProps> = ({ data
                   </span>
                 </div>
                 {block.items.length === 0 ? (
-                  <p className="text-xs text-emerald-700">Correcto · 0 incidencias</p>
+                  <p className="text-xs text-emerald-700">{tr('Correcto · 0 incidencias', 'OK · 0 issues')}</p>
                 ) : (
                   <ul className="text-xs text-slate-600 space-y-1 max-h-36 overflow-y-auto">
                     {block.items.map((item, i) => (
@@ -229,7 +243,9 @@ export const DataQualityAuditView: React.FC<DataQualityAuditViewProps> = ({ data
             <div className="bg-white border border-slate-200 rounded-xl p-5 space-y-3">
               <div className="flex items-center gap-2">
                 <BarChart3 className="w-4 h-4 text-slate-600" />
-                <h3 className="text-sm font-semibold text-slate-900">Productos por rango de precios</h3>
+                <h3 className="text-sm font-semibold text-slate-900">
+                  {tr('Productos por rango de precios', 'Products by price range')}
+                </h3>
               </div>
               <div className="h-52">
                 <ResponsiveContainer width="100%" height="100%">
@@ -245,7 +261,9 @@ export const DataQualityAuditView: React.FC<DataQualityAuditViewProps> = ({ data
             </div>
 
             <div className="bg-white border border-slate-200 rounded-xl p-5 space-y-3">
-              <h3 className="text-sm font-semibold text-slate-900">Productos por margen comercial</h3>
+              <h3 className="text-sm font-semibold text-slate-900">
+                {tr('Productos por margen comercial', 'Products by commercial margin')}
+              </h3>
               <div className="h-52">
                 <ResponsiveContainer width="100%" height="100%">
                   <BarChart data={marginDistribution}>
@@ -260,7 +278,9 @@ export const DataQualityAuditView: React.FC<DataQualityAuditViewProps> = ({ data
             </div>
 
             <div className="bg-white border border-slate-200 rounded-xl p-5 space-y-3">
-              <h3 className="text-sm font-semibold text-slate-900">Clientes por provincia</h3>
+              <h3 className="text-sm font-semibold text-slate-900">
+                {tr('Clientes por provincia', 'Clients by province/region')}
+              </h3>
               <div className="h-52">
                 <ResponsiveContainer width="100%" height="100%">
                   <BarChart data={clientsByProvince}>
@@ -275,16 +295,17 @@ export const DataQualityAuditView: React.FC<DataQualityAuditViewProps> = ({ data
             </div>
           </div>
 
-          {/* Summary Table: Sellers, Stores, Distributors, Suppliers */}
           <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
             <div className="bg-white border border-slate-200 rounded-xl p-5 space-y-3">
-              <h3 className="text-sm font-semibold text-slate-900">Vendedores por número de clientes</h3>
+              <h3 className="text-sm font-semibold text-slate-900">
+                {tr('Vendedores por número de clientes', 'Sales reps by client count')}
+              </h3>
               <ul className="divide-y divide-slate-100 text-sm">
                 {dataset.sellers.map((s) => (
                   <li key={s.id} className="py-2 flex justify-between">
-                    <span>{s.firstName} {s.lastName} ({s.commercialZone || 'General'})</span>
+                    <span>{s.firstName} {s.lastName} ({s.commercialZone || tr('General', 'General')})</span>
                     <span className="font-mono font-semibold tabular-nums">
-                      {dataset.clients.filter((c) => c.sellerId === s.id).length} clientes
+                      {dataset.clients.filter((c) => c.sellerId === s.id).length} {tr('clientes', 'clients')}
                     </span>
                   </li>
                 ))}
@@ -292,7 +313,9 @@ export const DataQualityAuditView: React.FC<DataQualityAuditViewProps> = ({ data
             </div>
 
             <div className="bg-white border border-slate-200 rounded-xl p-5 space-y-3">
-              <h3 className="text-sm font-semibold text-slate-900">Proveedores por número de productos</h3>
+              <h3 className="text-sm font-semibold text-slate-900">
+                {tr('Proveedores por número de productos', 'Suppliers by product count')}
+              </h3>
               <ul className="divide-y divide-slate-100 text-sm">
                 {dataset.suppliers.map((sup) => {
                   const links = dataset.productSuppliers.filter((ps) => ps.supplierId === sup.id);
@@ -301,7 +324,7 @@ export const DataQualityAuditView: React.FC<DataQualityAuditViewProps> = ({ data
                     <li key={sup.id} className="py-2 flex justify-between">
                       <span>{sup.tradeName}</span>
                       <span className="font-mono text-xs tabular-nums">
-                        {links.length} prod. · coste medio {formatCurrency(avg)}
+                        {links.length} {tr('prod.', 'items')} · {tr('coste medio', 'avg cost')} {formatCurrency(avg)}
                       </span>
                     </li>
                   );
@@ -316,20 +339,24 @@ export const DataQualityAuditView: React.FC<DataQualityAuditViewProps> = ({ data
         <div className="bg-white border border-slate-200 rounded-xl overflow-hidden">
           <div className="px-5 py-4 border-b border-slate-200 flex items-center gap-2">
             <History className="w-4 h-4 text-slate-600" />
-            <h2 className="text-sm font-semibold text-slate-900">Registro histórico de modificaciones</h2>
+            <h2 className="text-sm font-semibold text-slate-900">
+              {tr('Registro histórico de modificaciones', 'Historical change log')}
+            </h2>
           </div>
           {sortedAuditLogs.length === 0 ? (
-            <div className="p-8 text-center text-sm text-slate-500">Sin registros de auditoría aún.</div>
+            <div className="p-8 text-center text-sm text-slate-500">
+              {tr('Sin registros de auditoría aún.', 'No audit logs yet.')}
+            </div>
           ) : (
             <div className="overflow-x-auto">
               <table className="w-full text-left border-collapse text-sm">
                 <thead>
                   <tr className="border-b border-slate-200 bg-slate-50 text-xs font-medium text-slate-500">
-                    <th className="py-3 px-4">Fecha y hora</th>
-                    <th className="py-3 px-4">Usuario</th>
-                    <th className="py-3 px-4">Módulo / Acción</th>
-                    <th className="py-3 px-4">Registro</th>
-                    <th className="py-3 px-4">Detalle</th>
+                    <th className="py-3 px-4">{tr('Fecha y hora', 'Date & time')}</th>
+                    <th className="py-3 px-4">{tr('Usuario', 'User')}</th>
+                    <th className="py-3 px-4">{tr('Módulo / Acción', 'Module / Action')}</th>
+                    <th className="py-3 px-4">{tr('Registro', 'Record')}</th>
+                    <th className="py-3 px-4">{tr('Detalle', 'Details')}</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100">

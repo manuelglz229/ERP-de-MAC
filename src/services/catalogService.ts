@@ -94,6 +94,10 @@ const COLLECTION_MAP: Record<string, CollectionKey> = {
 
 function cleanValue(val: unknown): unknown {
   if (val === undefined) return undefined;
+  if (typeof val === 'number') {
+    if (!Number.isFinite(val) || Object.is(val, -0)) return 0;
+    return val;
+  }
   if (Array.isArray(val)) {
     return val.map((item) => cleanValue(item)).filter((item) => item !== undefined);
   }
@@ -263,25 +267,30 @@ export async function logAudit(
   summary: string,
   entityId?: string
 ): Promise<void> {
+  const safeEntityType = (entityType || 'catalog').trim().slice(0, 64) || 'catalog';
+  const safeEntityName = (entityName || 'Registro').trim().slice(0, 200) || 'Registro';
+  const safeSummary = (summary || 'Acción registrada').trim().slice(0, 500) || 'Acción registrada';
+
   if (currentStorageMode === 'local') {
     const dataset = readStoredDataset() || createEmptyLocalDataset();
-    appendLocalAuditLog(dataset, entityType, entityName, action, summary, entityId);
+    appendLocalAuditLog(dataset, safeEntityType, safeEntityName, action, safeSummary, entityId);
     writeStoredDataset(dataset);
     return;
   }
 
   const { uid, email } = getUidOrThrow();
+  const safeEmail = (email || 'usuario@cataloglab.app').trim().slice(0, 160) || 'usuario@cataloglab.app';
   const id = makeId('aud');
   const path = `auditLogs/${id}`;
   try {
     await setDoc(doc(db, 'auditLogs', id), {
       ownerId: uid,
-      entityType,
-      ...(entityId ? { entityId } : {}),
-      entityName: entityName.slice(0, 200),
+      entityType: safeEntityType,
+      ...(entityId ? { entityId: String(entityId).slice(0, 128) } : {}),
+      entityName: safeEntityName,
       action,
-      summary: summary.slice(0, 500),
-      userEmail: email.slice(0, 160),
+      summary: safeSummary,
+      userEmail: safeEmail,
       createdAt: serverTimestamp(),
     });
   } catch (error) {
@@ -386,17 +395,33 @@ export async function saveWorkspaceConfig(
   payload: Omit<WorkspaceConfig, 'id' | 'ownerId' | 'createdAt' | 'updatedAt'>,
   exists: boolean
 ): Promise<WorkspaceConfig> {
+  const safeCompany = (payload.companyName || '').trim().slice(0, 160) || 'CatalogLab';
+  const safeCurrency = (payload.defaultCurrency || 'EUR').trim().toUpperCase().slice(0, 8) || 'EUR';
+  const rawVat = Number(payload.defaultVat);
+  const safeVat = Number.isFinite(rawVat) ? Math.max(0, Math.min(100, rawVat)) : 21;
+  const sanitizedPayload: Record<string, unknown> = stripUndefined({
+    companyName: safeCompany,
+    skuPrefix: typeof payload.skuPrefix === 'string' ? payload.skuPrefix.trim().toUpperCase().slice(0, 32) : undefined,
+    skuPattern: typeof payload.skuPattern === 'string' ? payload.skuPattern.trim().slice(0, 64) : undefined,
+    defaultCurrency: safeCurrency,
+    defaultVat: safeVat,
+    logoUrl: typeof payload.logoUrl === 'string' ? payload.logoUrl.trim().slice(0, 150000) : undefined,
+    contactEmail: typeof payload.contactEmail === 'string' ? payload.contactEmail.trim().slice(0, 160) : undefined,
+    contactPhone: typeof payload.contactPhone === 'string' ? payload.contactPhone.trim().slice(0, 64) : undefined,
+    address: typeof payload.address === 'string' ? payload.address.trim().slice(0, 300) : undefined,
+  });
+
   if (currentStorageMode === 'local') {
     const dataset = readStoredDataset() || createEmptyLocalDataset();
     const now = new Date().toISOString();
     const updated: WorkspaceConfig = {
       ...(dataset.workspace || {}),
-      ...(stripUndefined(payload) as Partial<WorkspaceConfig>),
+      ...(sanitizedPayload as Partial<WorkspaceConfig>),
       id: LOCAL_OWNER_ID,
       ownerId: LOCAL_OWNER_ID,
-      companyName: payload.companyName,
-      defaultCurrency: payload.defaultCurrency,
-      defaultVat: payload.defaultVat,
+      companyName: safeCompany,
+      defaultCurrency: safeCurrency,
+      defaultVat: safeVat,
       createdAt: dataset.workspace?.createdAt || now,
       updatedAt: now,
     };
@@ -404,7 +429,7 @@ export async function saveWorkspaceConfig(
     appendLocalAuditLog(
       dataset,
       'workspace',
-      payload.companyName,
+      safeCompany,
       exists ? 'update' : 'create',
       'Configuración de empresa y patrón SKU actualizada',
       LOCAL_OWNER_ID
@@ -413,28 +438,33 @@ export async function saveWorkspaceConfig(
     return updated;
   }
 
-  const { uid, email } = getUidOrThrow();
+  const { uid } = getUidOrThrow();
   const ref = doc(db, 'workspaces', uid);
   try {
     if (exists) {
       await updateDoc(ref, {
-        ...stripUndefined(payload),
+        ...sanitizedPayload,
         updatedAt: serverTimestamp(),
       });
     } else {
       await setDoc(ref, {
-        ...stripUndefined(payload),
+        ...sanitizedPayload,
         ownerId: uid,
         createdAt: serverTimestamp(),
         updatedAt: serverTimestamp(),
       });
     }
-    await logAudit('workspace', payload.companyName, exists ? 'update' : 'create', 'Configuración de empresa y patrón SKU actualizada', uid);
-    return { id: uid, ownerId: uid, ...payload };
   } catch (error) {
     handleFirestoreError(error, exists ? OperationType.UPDATE : OperationType.CREATE, `workspaces/${uid}`);
   }
-  throw new Error(`Unreachable ${email}`);
+  await logAudit(
+    'workspace',
+    safeCompany,
+    exists ? 'update' : 'create',
+    'Configuración de empresa y patrón SKU actualizada',
+    uid
+  );
+  return { id: uid, ownerId: uid, ...(sanitizedPayload as Omit<WorkspaceConfig, 'id' | 'ownerId' | 'createdAt' | 'updatedAt'>) } as WorkspaceConfig;
 }
 
 export async function createRecord<T extends Record<string, unknown>>(
@@ -444,6 +474,12 @@ export async function createRecord<T extends Record<string, unknown>>(
   auditEntityName: string,
   auditSummary: string
 ): Promise<T & { id: string; ownerId: string }> {
+  const cleanData = stripUndefined(data as Record<string, unknown>);
+  delete cleanData.id;
+  delete cleanData.ownerId;
+  delete cleanData.createdAt;
+  delete cleanData.updatedAt;
+
   if (currentStorageMode === 'local') {
     const key = COLLECTION_MAP[colName];
     if (!key) throw new Error(`Colección desconocida: ${colName}`);
@@ -452,7 +488,7 @@ export async function createRecord<T extends Record<string, unknown>>(
     const id = makeId(prefix);
     const now = new Date().toISOString();
     const record = {
-      ...(stripUndefined(data) as Record<string, unknown>),
+      ...cleanData,
       id,
       ownerId: LOCAL_OWNER_ID,
       createdAt: now,
@@ -470,21 +506,13 @@ export async function createRecord<T extends Record<string, unknown>>(
   const id = makeId(prefix);
   const path = `${colName}/${id}`;
   const docPayload = {
-    ...stripUndefined(data),
+    ...cleanData,
     ownerId: uid,
     createdAt: serverTimestamp(),
     updatedAt: serverTimestamp(),
   };
   try {
     await setDoc(doc(db, colName, id), docPayload);
-    await logAudit(colName, auditEntityName, 'create', auditSummary, id);
-    return {
-      ...data,
-      id,
-      ownerId: uid,
-      createdAt: new Date(),
-      updatedAt: new Date(),
-    } as unknown as T & { id: string; ownerId: string };
   } catch (error) {
     const shape: Record<string, string> = {};
     for (const [k, v] of Object.entries(docPayload)) {
@@ -495,6 +523,15 @@ export async function createRecord<T extends Record<string, unknown>>(
     console.error('Firestore Create Payload Shape:', JSON.stringify({ path, shape }));
     handleFirestoreError(error, OperationType.CREATE, path);
   }
+
+  await logAudit(colName, auditEntityName, 'create', auditSummary, id);
+  return {
+    ...cleanData,
+    id,
+    ownerId: uid,
+    createdAt: new Date(),
+    updatedAt: new Date(),
+  } as unknown as T & { id: string; ownerId: string };
 }
 
 export async function updateRecord<T extends Record<string, unknown>>(
@@ -535,16 +572,17 @@ export async function updateRecord<T extends Record<string, unknown>>(
   delete clean.id;
   delete clean.ownerId;
   delete clean.createdAt;
+  delete clean.updatedAt;
   const path = `${colName}/${id}`;
   try {
     await updateDoc(doc(db, colName, id), {
       ...clean,
       updatedAt: serverTimestamp(),
     });
-    await logAudit(colName, auditEntityName, action, auditSummary, id);
   } catch (error) {
     handleFirestoreError(error, OperationType.UPDATE, path);
   }
+  await logAudit(colName, auditEntityName, action, auditSummary, id);
 }
 
 export async function deleteRecord(
@@ -574,10 +612,10 @@ export async function deleteRecord(
   const path = `${colName}/${id}`;
   try {
     await deleteDoc(doc(db, colName, id));
-    await logAudit(colName, auditEntityName, 'delete', auditSummary, id);
   } catch (error) {
     handleFirestoreError(error, OperationType.DELETE, path);
   }
+  await logAudit(colName, auditEntityName, 'delete', auditSummary, id);
 }
 
 export async function bulkUpdateProducts(
@@ -613,17 +651,20 @@ export async function bulkUpdateProducts(
   }
 
   const { uid, email } = getUidOrThrow();
+  const safeEmail = (email || 'usuario@cataloglab.app').trim().slice(0, 160) || 'usuario@cataloglab.app';
+  const safeSummary = (summary || 'Actualización masiva').trim().slice(0, 500) || 'Actualización masiva';
   const clean = stripUndefined(patch as Record<string, unknown>);
   delete clean.id;
   delete clean.ownerId;
   delete clean.createdAt;
+  delete clean.updatedAt;
 
   try {
     const batch = writeBatch(db);
     productIds.forEach((pid) => {
       batch.update(doc(db, 'products', pid), {
         ...clean,
-        updatedByEmail: email,
+        updatedByEmail: safeEmail,
         updatedAt: serverTimestamp(),
       });
     });
@@ -631,10 +672,10 @@ export async function bulkUpdateProducts(
     batch.set(doc(db, 'auditLogs', auditId), {
       ownerId: uid,
       entityType: 'products',
-      entityName: `${productIds.length} productos`,
+      entityName: `${productIds.length} productos`.slice(0, 200),
       action: 'bulk_update',
-      summary: summary.slice(0, 500),
-      userEmail: email,
+      summary: safeSummary,
+      userEmail: safeEmail,
       createdAt: serverTimestamp(),
     });
     await batch.commit();
@@ -706,21 +747,21 @@ export function buildPublicCatalogSnapshot(
     ownerId: catalog.ownerId,
     catalogId: catalog.id,
     slug: catalog.slug,
-    name: catalog.name,
-    description: catalog.description || '',
+    name: catalog.name.slice(0, 180),
+    description: (catalog.description || '').slice(0, 1500),
     catalogType: catalog.catalogType,
     template: catalog.template,
     published: catalog.published,
-    coverTitle: catalog.coverTitle || catalog.name,
-    coverSubtitle: catalog.coverSubtitle || catalog.description || '',
-    coverImageUrl: catalog.coverImageUrl || '',
-    companyPresentation: catalog.companyPresentation || '',
-    contactInfo: catalog.contactInfo || '',
-    commercialTerms: catalog.commercialTerms || '',
+    coverTitle: (catalog.coverTitle || catalog.name).slice(0, 200),
+    coverSubtitle: (catalog.coverSubtitle || catalog.description || '').slice(0, 400),
+    coverImageUrl: (catalog.coverImageUrl || '').slice(0, 250000),
+    companyPresentation: (catalog.companyPresentation || '').slice(0, 2500),
+    contactInfo: (catalog.contactInfo || '').slice(0, 1000),
+    commercialTerms: (catalog.commercialTerms || '').slice(0, 1500),
     branding: catalog.branding,
     visibleFields: catalog.visibleFields,
-    sections: catalog.sections,
-    items,
+    sections: (catalog.sections || []).slice(0, 20),
+    items: items.slice(0, 100),
   };
 }
 
@@ -1666,14 +1707,22 @@ export async function deleteDemoDataset(dataset: CatalogDataset): Promise<void> 
   collect('tariffs', dataset.tariffs);
   collect('documents', dataset.documents);
   collect('savedFilters', dataset.savedFilters);
-  dataset.digitalCatalogs.forEach((dc) => {
+  for (const dc of dataset.digitalCatalogs) {
     if (isDemoRecordId(dc.id)) {
       refsToDelete.push(doc(db, 'digitalCatalogs', dc.id));
       if (dc.slug) {
-        refsToDelete.push(doc(db, 'publicCatalogs', dc.slug));
+        const pubRef = doc(db, 'publicCatalogs', dc.slug);
+        try {
+          const pubSnap = await getDoc(pubRef);
+          if (pubSnap.exists()) {
+            refsToDelete.push(pubRef);
+          }
+        } catch {
+          // Public snapshot may not exist or belong to another state; skip safely
+        }
       }
     }
-  });
+  }
 
   try {
     for (let i = 0; i < refsToDelete.length; i += 400) {
@@ -1681,13 +1730,13 @@ export async function deleteDemoDataset(dataset: CatalogDataset): Promise<void> 
       refsToDelete.slice(i, i + 400).forEach((r) => batch.delete(r));
       await batch.commit();
     }
-    await logAudit(
-      'workspace',
-      'Datos de prueba',
-      'delete',
-      'Eliminados los registros de demostración en Firestore.'
-    );
   } catch (error) {
     handleFirestoreError(error, OperationType.DELETE, 'demo_dataset');
   }
+  await logAudit(
+    'workspace',
+    'Datos de prueba',
+    'delete',
+    'Eliminados los registros de demostración en Firestore.'
+  );
 }

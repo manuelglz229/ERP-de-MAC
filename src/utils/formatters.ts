@@ -1,10 +1,12 @@
 import * as XLSX from 'xlsx';
+import { getCurrentLanguage } from '../i18n/I18nContext';
 import type { CatalogDataset, Product, TimestampLike } from '../types/catalog';
 
 export function formatCurrency(amount: number | undefined, currency = 'EUR'): string {
   const val = Number.isFinite(amount) ? Number(amount) : 0;
+  const locale = getCurrentLanguage() === 'en' ? 'en-GB' : 'es-ES';
   try {
-    return new Intl.NumberFormat('es-ES', {
+    return new Intl.NumberFormat(locale, {
       style: 'currency',
       currency: currency || 'EUR',
       minimumFractionDigits: 2,
@@ -23,7 +25,8 @@ export function formatDate(ts: TimestampLike): string {
   else if (typeof ts === 'object' && typeof ts.toDate === 'function') d = ts.toDate();
   else if (typeof ts === 'object' && typeof ts.seconds === 'number') d = new Date(ts.seconds * 1000);
   if (!d || Number.isNaN(d.getTime())) return '—';
-  return d.toLocaleDateString('es-ES', {
+  const locale = getCurrentLanguage() === 'en' ? 'en-US' : 'es-ES';
+  return d.toLocaleDateString(locale, {
     year: 'numeric',
     month: 'short',
     day: '2-digit',
@@ -62,14 +65,15 @@ export function validateSpanishOrEuTaxId(taxId?: string): boolean {
 }
 
 export function isProductIncomplete(p: Product): string[] {
+  const isEn = getCurrentLanguage() === 'en';
   const missing: string[] = [];
-  if (!p.sku?.trim()) missing.push('Sin SKU');
-  if (!p.internalRef?.trim()) missing.push('Sin referencia interna');
-  if (!p.categoryId) missing.push('Sin categoría');
-  if (!p.brandId) missing.push('Sin marca');
-  if (!p.shortDescription?.trim()) missing.push('Sin descripción corta');
-  if (!p.mainImageUrl?.trim()) missing.push('Sin imagen principal');
-  if (!p.salePrice || p.salePrice <= 0) missing.push('Precio de venta no válido');
+  if (!p.sku?.trim()) missing.push(isEn ? 'Missing SKU' : 'Sin SKU');
+  if (!p.internalRef?.trim()) missing.push(isEn ? 'Missing internal ref' : 'Sin referencia interna');
+  if (!p.categoryId) missing.push(isEn ? 'Missing category' : 'Sin categoría');
+  if (!p.brandId) missing.push(isEn ? 'Missing brand' : 'Sin marca');
+  if (!p.shortDescription?.trim()) missing.push(isEn ? 'Missing short description' : 'Sin descripción corta');
+  if (!p.mainImageUrl?.trim()) missing.push(isEn ? 'Missing main image' : 'Sin imagen principal');
+  if (!p.salePrice || p.salePrice <= 0) missing.push(isEn ? 'Invalid sale price' : 'Precio de venta no válido');
   return missing;
 }
 
@@ -92,6 +96,7 @@ export interface DataQualitySummary {
 }
 
 export function analyzeDataQuality(data: CatalogDataset): DataQualitySummary {
+  const isEn = getCurrentLanguage() === 'en';
   const linkedProductIds = new Set(data.productSuppliers.map((ps) => ps.productId));
   const uncategorizedProducts = data.products.filter((p) => !p.categoryId);
   const productsWithoutSupplier = data.products.filter((p) => !linkedProductIds.has(p.id));
@@ -126,12 +131,12 @@ export function analyzeDataQuality(data: CatalogDataset): DataQualitySummary {
   const invalidTaxIds: { entityType: string; name: string; taxId: string }[] = [];
   data.suppliers.forEach((s) => {
     if (s.taxId && !validateSpanishOrEuTaxId(s.taxId)) {
-      invalidTaxIds.push({ entityType: 'Proveedor', name: s.tradeName, taxId: s.taxId });
+      invalidTaxIds.push({ entityType: isEn ? 'Supplier' : 'Proveedor', name: s.tradeName, taxId: s.taxId });
     }
   });
   data.clients.forEach((c) => {
     if (c.taxId && !validateSpanishOrEuTaxId(c.taxId)) {
-      invalidTaxIds.push({ entityType: 'Cliente', name: c.tradeName, taxId: c.taxId });
+      invalidTaxIds.push({ entityType: isEn ? 'Client' : 'Cliente', name: c.tradeName, taxId: c.taxId });
     }
   });
 

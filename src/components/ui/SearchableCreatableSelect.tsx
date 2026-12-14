@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Check, ChevronDown, Plus, Search, X } from 'lucide-react';
+import { useI18n } from '../../i18n/I18nContext';
 
 export interface SelectableOption {
   value: string;
@@ -25,15 +26,20 @@ export const SearchableCreatableSelect: React.FC<SearchableCreatableSelectProps>
   value,
   onChange,
   options,
-  placeholder = 'Seleccionar...',
+  placeholder,
   emptyOptionLabel,
-  searchPlaceholder = 'Buscar o escribir para crear...',
-  createLabel = 'Crear',
+  searchPlaceholder,
+  createLabel,
   onCreateNew,
   disabled = false,
   compact = false,
   allowClear = true,
 }) => {
+  const { tr } = useI18n();
+  const resolvedPlaceholder = placeholder ?? tr('Seleccionar...', 'Select...');
+  const resolvedSearchPlaceholder =
+    searchPlaceholder ?? tr('Buscar o escribir para crear...', 'Search or type to create...');
+  const resolvedCreateLabel = createLabel ?? tr('Crear', 'Create');
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState('');
   const [creating, setCreating] = useState(false);
@@ -103,7 +109,11 @@ export const SearchableCreatableSelect: React.FC<SearchableCreatableSelectProps>
         setQuery('');
       }
     } catch (err) {
-      setCreateError(err instanceof Error ? err.message : 'No se pudo crear el registro.');
+      setCreateError(
+        err instanceof Error
+          ? err.message
+          : tr('No se pudo crear el registro.', 'Could not create record.')
+      );
     } finally {
       setCreating(false);
     }
@@ -121,7 +131,7 @@ export const SearchableCreatableSelect: React.FC<SearchableCreatableSelectProps>
           }`}
         >
           <span className={`truncate ${selectedOption ? 'text-slate-900' : 'text-slate-400'}`}>
-            {selectedOption ? selectedOption.label : emptyOptionLabel || placeholder}
+            {selectedOption ? selectedOption.label : emptyOptionLabel || resolvedPlaceholder}
           </span>
           <span className="flex items-center gap-1 shrink-0">
             {allowClear && value && !disabled && (
@@ -133,7 +143,7 @@ export const SearchableCreatableSelect: React.FC<SearchableCreatableSelectProps>
                   onChange('');
                 }}
                 className="p-0.5 text-slate-400 hover:text-slate-700 rounded"
-                title="Quitar selección"
+                title={tr('Quitar selección', 'Clear selection')}
               >
                 <X className="w-3.5 h-3.5" />
               </span>
@@ -159,7 +169,7 @@ export const SearchableCreatableSelect: React.FC<SearchableCreatableSelectProps>
                     void handleCreate();
                   }
                 }}
-                placeholder={searchPlaceholder}
+                placeholder={resolvedSearchPlaceholder}
                 className="w-full pl-8 pr-2.5 py-1.5 text-xs bg-white border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-600"
               />
             </div>
@@ -184,7 +194,9 @@ export const SearchableCreatableSelect: React.FC<SearchableCreatableSelectProps>
 
             {filteredOptions.length === 0 ? (
               <div className="px-3 py-3 text-xs text-slate-400 text-center">
-                {trimmedQuery ? `Sin coincidencias para "${trimmedQuery}".` : 'No hay registros disponibles.'}
+                {trimmedQuery
+                  ? tr(`Sin coincidencias para "${trimmedQuery}".`, `No matches for "${trimmedQuery}".`)
+                  : tr('No hay registros disponibles.', 'No records available.')}
               </div>
             ) : (
               filteredOptions.map((opt) => {
@@ -227,7 +239,7 @@ export const SearchableCreatableSelect: React.FC<SearchableCreatableSelectProps>
               >
                 <Plus className="w-3.5 h-3.5 shrink-0" />
                 <span className="truncate">
-                  {creating ? 'Creando...' : `${createLabel} "${trimmedQuery}"`}
+                  {creating ? tr('Creando...', 'Creating...') : `${resolvedCreateLabel} "${trimmedQuery}"`}
                 </span>
               </button>
             </div>

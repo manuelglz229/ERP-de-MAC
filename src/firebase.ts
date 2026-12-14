@@ -75,5 +75,6 @@ export async function testConnection(): Promise<void> {
     if (error instanceof Error && error.message.includes('the client is offline')) {
       console.error('Error de conexión con Firestore.');
     }
+    throw error;
   }
 }

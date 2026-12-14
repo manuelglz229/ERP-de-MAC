@@ -26,7 +26,10 @@ import {
   PAYMENT_TERMS,
   PROVINCES_ES,
   STORE_TYPES,
+  toLocalizedOptions,
+  translateCatalogOption,
 } from '../../constants/catalogOptions';
+import { useI18n } from '../../i18n/I18nContext';
 import { ConsistentSelect } from '../ui/ConsistentSelect';
 import { ModuleGuideBanner } from '../ui/DidacticComponents';
 import { Modal } from '../ui/Modal';
@@ -40,15 +43,27 @@ interface CommercialNetworkViewProps {
 
 type NetTab = 'clients' | 'stores' | 'distributors' | 'groups' | 'sellers';
 
+const safeStr = (val: unknown, maxLen: number): string =>
+  typeof val === 'string' ? val.trim().slice(0, maxLen) : '';
+
+const clampNum = (val: unknown, min: number, max: number, fallback = 0): number => {
+  const n = Number(val);
+  if (!Number.isFinite(n)) return fallback;
+  return Math.max(min, Math.min(max, n));
+};
+
 export const CommercialNetworkView: React.FC<CommercialNetworkViewProps> = ({
   dataset,
   onRefresh,
 }) => {
+  const { lang, tr } = useI18n();
   const [tab, setTab] = useState<NetTab>('clients');
   const [search, setSearch] = useState('');
   const [cityFilter, setCityFilter] = useState('all');
   const [sellerFilter, setSellerFilter] = useState('all');
   const [modalOpen, setModalOpen] = useState(false);
+  const [actionError, setActionError] = useState('');
+  const [saving, setSaving] = useState(false);
 
   // Selected entity for quick inspection
   const [inspectSellerId, setInspectSellerId] = useState<string | null>(null);
@@ -121,6 +136,24 @@ export const CommercialNetworkView: React.FC<CommercialNetworkViewProps> = ({
     status: 'active',
   });
 
+  const localizedClientTypes = useMemo(() => toLocalizedOptions(CLIENT_TYPES, lang), [lang]);
+  const localizedCountries = useMemo(() => toLocalizedOptions(COUNTRIES, lang), [lang]);
+  const localizedProvinces = useMemo(() => toLocalizedOptions(PROVINCES_ES, lang), [lang]);
+  const localizedPaymentTerms = useMemo(() => toLocalizedOptions(PAYMENT_TERMS, lang), [lang]);
+  const localizedStoreTypes = useMemo(() => toLocalizedOptions(STORE_TYPES, lang), [lang]);
+  const localizedOpeningHours = useMemo(() => toLocalizedOptions(OPENING_HOURS, lang), [lang]);
+  const localizedDistZones = useMemo(() => toLocalizedOptions(DISTRIBUTION_ZONES, lang), [lang]);
+  const localizedCommercialZones = useMemo(() => toLocalizedOptions(COMMERCIAL_ZONES, lang), [lang]);
+
+  const GROUP_TYPE_LABELS: Record<ClientGroup['groupType'], string> = {
+    sector: tr('Por sector', 'By sector'),
+    size: tr('Por tamaño', 'By company size'),
+    location: tr('Por ubicación', 'By location'),
+    volume: tr('Por volumen comercial', 'By purchase volume'),
+    stores: tr('Grupo de tiendas', 'Store group'),
+    distributors: tr('Grupo de distribuidores', 'Distributor group'),
+  };
+
   const sellerMap = useMemo(
     () => new Map(dataset.sellers.map((s) => [s.id, `${s.firstName} ${s.lastName}`])),
     [dataset.sellers]
@@ -135,6 +168,7 @@ export const CommercialNetworkView: React.FC<CommercialNetworkViewProps> = ({
   );
 
   const openCreate = () => {
+    setActionError('');
     setEditId(null);
     if (tab === 'clients') {
       setClientForm({
@@ -206,107 +240,239 @@ export const CommercialNetworkView: React.FC<CommercialNetworkViewProps> = ({
 
   const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (tab === 'clients') {
-      if (!clientForm.tradeName.trim()) return;
-      if (editId) {
-        await updateRecord('clients', editId, clientForm, clientForm.tradeName, 'Cliente actualizado');
+    setActionError('');
+    setSaving(true);
+    try {
+      if (tab === 'clients') {
+        const tradeName = safeStr(clientForm.tradeName, 180);
+        if (!tradeName) {
+          setActionError(tr('El nombre comercial del cliente es obligatorio.', 'Client trade name is required.'));
+          return;
+        }
+        const payload = {
+          clientCode: safeStr(clientForm.clientCode, 48),
+          legalName: safeStr(clientForm.legalName, 200),
+          tradeName,
+          taxId: safeStr(clientForm.taxId, 48),
+          fiscalAddress: safeStr(clientForm.fiscalAddress, 300),
+          commercialAddress: safeStr(clientForm.commercialAddress, 300),
+          country: safeStr(clientForm.country, 100),
+          province: safeStr(clientForm.province, 100),
+          city: safeStr(clientForm.city, 100),
+          phone: safeStr(clientForm.phone, 64),
+          email: safeStr(clientForm.email, 160),
+          website: safeStr(clientForm.website, 300),
+          contactName: safeStr(clientForm.contactName, 160),
+          clientType: safeStr(clientForm.clientType, 80),
+          businessActivity: safeStr(clientForm.businessActivity, 160),
+          paymentTerms: safeStr(clientForm.paymentTerms, 160),
+          commercialConditions: safeStr(clientForm.commercialConditions, 500),
+          tariffId: safeStr(clientForm.tariffId, 128),
+          groupId: safeStr(clientForm.groupId, 128),
+          discountPct: clampNum(clientForm.discountPct, 0, 100, 0),
+          sellerId: safeStr(clientForm.sellerId, 128),
+          notes: safeStr(clientForm.notes, 2000),
+          status: (['active', 'inactive', 'archived'].includes(clientForm.status) ? clientForm.status : 'active') as Client['status'],
+        };
+        if (editId) {
+          await updateRecord('clients', editId, payload, tradeName, tr('Cliente actualizado', 'Client updated'));
+        } else {
+          await createRecord('clients', 'cli', payload, tradeName, `${tr('Nuevo cliente', 'New client')}: ${tradeName}`);
+        }
+      } else if (tab === 'stores') {
+        const tradeName = safeStr(storeForm.tradeName, 180);
+        if (!tradeName) {
+          setActionError(tr('El nombre comercial de la tienda es obligatorio.', 'Store trade name is required.'));
+          return;
+        }
+        const payload = {
+          tradeName,
+          address: safeStr(storeForm.address, 300),
+          city: safeStr(storeForm.city, 100),
+          province: safeStr(storeForm.province, 100),
+          country: safeStr(storeForm.country, 100),
+          phone: safeStr(storeForm.phone, 64),
+          email: safeStr(storeForm.email, 160),
+          openingHours: safeStr(storeForm.openingHours, 160),
+          storeType: safeStr(storeForm.storeType, 80),
+          parentCompany: safeStr(storeForm.parentCompany, 180),
+          commercialGroup: safeStr(storeForm.commercialGroup, 160),
+          chainName: safeStr(storeForm.chainName, 160),
+          sellerId: safeStr(storeForm.sellerId, 128),
+          groupId: safeStr(storeForm.groupId, 128),
+          status: (['active', 'inactive', 'archived'].includes(storeForm.status) ? storeForm.status : 'active') as Store['status'],
+        };
+        if (editId) {
+          await updateRecord('stores', editId, payload, tradeName, tr('Tienda actualizada', 'Store updated'));
+        } else {
+          await createRecord('stores', 'str', payload, tradeName, `${tr('Nueva tienda', 'New store')}: ${tradeName}`);
+        }
+      } else if (tab === 'distributors') {
+        const tradeName = safeStr(distForm.tradeName, 180);
+        if (!tradeName) {
+          setActionError(tr('El nombre comercial del distribuidor es obligatorio.', 'Distributor trade name is required.'));
+          return;
+        }
+        const payload = {
+          tradeName,
+          legalName: safeStr(distForm.legalName, 200),
+          taxId: safeStr(distForm.taxId, 48),
+          contactName: safeStr(distForm.contactName, 160),
+          email: safeStr(distForm.email, 160),
+          phone: safeStr(distForm.phone, 64),
+          distributionZones: (distForm.distributionZones || []).map((z) => safeStr(z, 80)).filter(Boolean).slice(0, 30),
+          countries: (distForm.countries || []).map((c) => safeStr(c, 100)).filter(Boolean).slice(0, 30),
+          geographicCoverage: safeStr(distForm.geographicCoverage, 500),
+          brandIds: (distForm.brandIds || []).map((id) => safeStr(id, 128)).filter(Boolean).slice(0, 40),
+          productIds: (distForm.productIds || []).map((id) => safeStr(id, 128)).filter(Boolean).slice(0, 80),
+          discountPct: clampNum(distForm.discountPct, 0, 100, 0),
+          commercialConditions: safeStr(distForm.commercialConditions, 1000),
+          tariffId: safeStr(distForm.tariffId, 128),
+          sellerId: safeStr(distForm.sellerId, 128),
+          status: (['active', 'inactive', 'archived'].includes(distForm.status) ? distForm.status : 'active') as Distributor['status'],
+        };
+        if (editId) {
+          await updateRecord('distributors', editId, payload, tradeName, tr('Distribuidor actualizado', 'Distributor updated'));
+        } else {
+          await createRecord('distributors', 'dst', payload, tradeName, `${tr('Nuevo distribuidor', 'New distributor')}: ${tradeName}`);
+        }
+      } else if (tab === 'groups') {
+        const name = safeStr(groupForm.name, 160);
+        if (!name) {
+          setActionError(tr('El nombre del grupo es obligatorio.', 'Group name is required.'));
+          return;
+        }
+        const payload = {
+          name,
+          groupType: (['sector', 'size', 'location', 'volume', 'stores', 'distributors'].includes(groupForm.groupType)
+            ? groupForm.groupType
+            : 'sector') as ClientGroup['groupType'],
+          description: safeStr(groupForm.description, 1000),
+          tariffId: safeStr(groupForm.tariffId, 128),
+          discountPct: clampNum(groupForm.discountPct, 0, 100, 0),
+        };
+        if (editId) {
+          await updateRecord('clientGroups', editId, payload, name, tr('Grupo actualizado', 'Group updated'));
+        } else {
+          await createRecord('clientGroups', 'grp', payload, name, `${tr('Nuevo grupo', 'New group')}: ${name}`);
+        }
       } else {
-        await createRecord('clients', 'cli', clientForm, clientForm.tradeName, `Nuevo cliente: ${clientForm.tradeName}`);
+        const sellerCode = safeStr(sellerForm.sellerCode, 48) || `VND-${String(dataset.sellers.length + 1).padStart(2, '0')}`;
+        const firstName = safeStr(sellerForm.firstName, 100);
+        const lastName = safeStr(sellerForm.lastName, 120);
+        if (!firstName || !lastName) {
+          setActionError(tr('El nombre y los apellidos del vendedor son obligatorios.', 'Sales rep first and last name are required.'));
+          return;
+        }
+        const payload = {
+          sellerCode,
+          firstName,
+          lastName,
+          email: safeStr(sellerForm.email, 160),
+          phone: safeStr(sellerForm.phone, 64),
+          commercialZone: safeStr(sellerForm.commercialZone, 120),
+          provinces: (sellerForm.provinces || []).map((p) => safeStr(p, 80)).filter(Boolean).slice(0, 25),
+          territories: (sellerForm.territories || []).map((t) => safeStr(t, 80)).filter(Boolean).slice(0, 25),
+          status: (sellerForm.status === 'inactive' ? 'inactive' : 'active') as Seller['status'],
+        };
+        const fullName = `${firstName} ${lastName}`;
+        if (editId) {
+          await updateRecord('sellers', editId, payload, fullName, tr('Vendedor actualizado', 'Sales rep updated'));
+        } else {
+          await createRecord('sellers', 'sel', payload, fullName, `${tr('Nuevo vendedor', 'New sales rep')}: ${fullName}`);
+        }
       }
-    } else if (tab === 'stores') {
-      if (!storeForm.tradeName.trim()) return;
-      if (editId) {
-        await updateRecord('stores', editId, storeForm, storeForm.tradeName, 'Tienda actualizada');
-      } else {
-        await createRecord('stores', 'str', storeForm, storeForm.tradeName, `Nueva tienda: ${storeForm.tradeName}`);
-      }
-    } else if (tab === 'distributors') {
-      if (!distForm.tradeName.trim()) return;
-      const payload = {
-        ...distForm,
-        distributionZones: distForm.distributionZones || [],
-        countries: distForm.countries || [],
-      };
-      if (editId) {
-        await updateRecord('distributors', editId, payload, payload.tradeName, 'Distribuidor actualizado');
-      } else {
-        await createRecord('distributors', 'dst', payload, payload.tradeName, `Nuevo distribuidor: ${payload.tradeName}`);
-      }
-    } else if (tab === 'groups') {
-      if (!groupForm.name.trim()) return;
-      if (editId) {
-        await updateRecord('clientGroups', editId, groupForm, groupForm.name, 'Grupo actualizado');
-      } else {
-        await createRecord('clientGroups', 'grp', groupForm, groupForm.name, `Nuevo grupo: ${groupForm.name}`);
-      }
-    } else {
-      if (!sellerForm.firstName.trim()) return;
-      const payload = {
-        ...sellerForm,
-        provinces: sellerForm.provinces || [],
-      };
-      const fullName = `${payload.firstName} ${payload.lastName}`;
-      if (editId) {
-        await updateRecord('sellers', editId, payload, fullName, 'Vendedor actualizado');
-      } else {
-        await createRecord('sellers', 'sel', payload, fullName, `Nuevo vendedor: ${fullName}`);
-      }
+      setModalOpen(false);
+      await onRefresh();
+    } catch (err) {
+      setActionError(err instanceof Error ? err.message : tr('No se pudo guardar el registro comercial.', 'Could not save commercial record.'));
+    } finally {
+      setSaving(false);
     }
-    setModalOpen(false);
-    await onRefresh();
   };
 
-  const handleQuickCreateGroup = async (name: string): Promise<string | null> => {
-    const created = await createRecord(
-      'clientGroups',
-      'grp',
-      { name, groupType: 'sector', discountPct: 0 },
-      name,
-      `Grupo creado al vuelo: ${name}`
-    );
-    await onRefresh();
-    return created.id;
+  const handleDelete = async (col: string, id: string, label: string) => {
+    setActionError('');
+    try {
+      await deleteRecord(col, id, label);
+      await onRefresh();
+    } catch (err) {
+      setActionError(err instanceof Error ? err.message : tr('No se pudo eliminar el registro.', 'Could not delete record.'));
+    }
   };
 
-  const handleQuickCreateTariff = async (name: string): Promise<string | null> => {
-    const created = await createRecord(
-      'tariffs',
-      'tar',
-      {
+  const handleQuickCreateGroup = async (rawName: string): Promise<string | null> => {
+    const name = safeStr(rawName, 160);
+    if (!name) return null;
+    try {
+      const created = await createRecord(
+        'clientGroups',
+        'grp',
+        { name, groupType: 'sector', discountPct: 0 },
         name,
-        tariffType: 'client_group',
-        currency: dataset.workspace?.defaultCurrency || 'EUR',
-        discountPct: 0,
-        minPriceFloor: 0,
-        active: true,
-      },
-      name,
-      `Tarifa creada al vuelo: ${name}`
-    );
-    await onRefresh();
-    return created.id;
+        `${tr('Grupo creado al vuelo', 'Quick-created group')}: ${name}`
+      );
+      await onRefresh();
+      return created.id;
+    } catch (err) {
+      setActionError(err instanceof Error ? err.message : tr('No se pudo crear el grupo.', 'Could not create group.'));
+      return null;
+    }
   };
 
-  const handleQuickCreateSeller = async (fullName: string): Promise<string | null> => {
-    const parts = fullName.trim().split(/\s+/);
-    const firstName = parts[0] || fullName;
-    const lastName = parts.slice(1).join(' ') || 'Comercial';
+  const handleQuickCreateTariff = async (rawName: string): Promise<string | null> => {
+    const name = safeStr(rawName, 160);
+    if (!name) return null;
+    try {
+      const created = await createRecord(
+        'tariffs',
+        'tar',
+        {
+          name,
+          tariffType: 'client_group',
+          currency: dataset.workspace?.defaultCurrency || 'EUR',
+          discountPct: 0,
+          minPriceFloor: 0,
+          active: true,
+        },
+        name,
+        `${tr('Tarifa creada al vuelo', 'Quick-created rate list')}: ${name}`
+      );
+      await onRefresh();
+      return created.id;
+    } catch (err) {
+      setActionError(err instanceof Error ? err.message : tr('No se pudo crear la tarifa.', 'Could not create rate list.'));
+      return null;
+    }
+  };
+
+  const handleQuickCreateSeller = async (rawFullName: string): Promise<string | null> => {
+    const fullName = safeStr(rawFullName, 200);
+    if (!fullName) return null;
+    const parts = fullName.split(/\s+/);
+    const firstName = safeStr(parts[0] || fullName, 100);
+    const lastName = safeStr(parts.slice(1).join(' ') || tr('Comercial', 'Sales Rep'), 120);
     const sellerCode = `VND-${String(dataset.sellers.length + 1).padStart(2, '0')}`;
-    const created = await createRecord(
-      'sellers',
-      'sel',
-      {
-        sellerCode,
-        firstName,
-        lastName,
-        status: 'active',
-        provinces: [],
-      },
-      fullName,
-      `Vendedor creado al vuelo: ${fullName}`
-    );
-    await onRefresh();
-    return created.id;
+    try {
+      const created = await createRecord(
+        'sellers',
+        'sel',
+        {
+          sellerCode,
+          firstName,
+          lastName,
+          status: 'active',
+          provinces: [],
+        },
+        fullName,
+        `${tr('Vendedor creado al vuelo', 'Quick-created sales rep')}: ${fullName}`
+      );
+      await onRefresh();
+      return created.id;
+    } catch (err) {
+      setActionError(err instanceof Error ? err.message : tr('No se pudo crear el vendedor.', 'Could not create sales rep.'));
+      return null;
+    }
   };
 
   const q = search.trim().toLowerCase();
@@ -342,9 +508,14 @@ export const CommercialNetworkView: React.FC<CommercialNetworkViewProps> = ({
     <div className="space-y-6">
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
         <div>
-          <h1 className="text-2xl font-bold text-slate-900">Red Comercial y Clientes</h1>
+          <h1 className="text-2xl font-bold text-slate-900">
+            {tr('Red Comercial y Clientes', 'Commercial Network & Clients')}
+          </h1>
           <p className="text-sm text-slate-500 mt-1">
-            Clientes, tiendas y establecimientos, distribuidores, grupos comerciales y vendedores
+            {tr(
+              'Clientes, tiendas y establecimientos, distribuidores, grupos comerciales y vendedores',
+              'Clients, retail stores & showrooms, distributors, commercial groups, and sales reps'
+            )}
           </p>
         </div>
         <button
@@ -354,36 +525,48 @@ export const CommercialNetworkView: React.FC<CommercialNetworkViewProps> = ({
         >
           <Plus className="w-4 h-4" />
           {tab === 'clients'
-            ? 'Nuevo cliente'
+            ? tr('Nuevo cliente', 'New client')
             : tab === 'stores'
-              ? 'Nueva tienda'
+              ? tr('Nueva tienda', 'New store')
               : tab === 'distributors'
-                ? 'Nuevo distribuidor'
+                ? tr('Nuevo distribuidor', 'New distributor')
                 : tab === 'groups'
-                  ? 'Nuevo grupo'
-                  : 'Nuevo vendedor'}
+                  ? tr('Nuevo grupo', 'New group')
+                  : tr('Nuevo vendedor', 'New sales rep')}
         </button>
       </div>
 
+      {actionError && !modalOpen && (
+        <div className="px-4 py-3 bg-rose-50 border border-rose-200 rounded-xl text-xs text-rose-700 flex items-center justify-between gap-3">
+          <span>{actionError}</span>
+          <button type="button" onClick={() => setActionError('')} className="font-semibold hover:underline shrink-0">
+            {tr('Cerrar', 'Close')}
+          </button>
+        </div>
+      )}
+
       {/* Tabs */}
       <ModuleGuideBanner
-        title="Cómo organiza una empresa su red de ventas"
-        summary="La red comercial conecta a tus vendedores con clientes B2B, tiendas físicas y distribuidores. Agrupar clientes permite aplicar tarifas y descuentos masivos en segundos."
+        title={tr('Cómo organiza una empresa su red de ventas', 'How a company structures its sales network')}
+        summary={tr(
+          'La red comercial conecta a tus vendedores con clientes B2B, tiendas físicas y distribuidores. Agrupar clientes permite aplicar tarifas y descuentos masivos en segundos.',
+          'Your sales network connects sales reps with B2B clients, brick-and-mortar stores, and distributors. Grouping accounts applies rate lists and discounts in seconds.'
+        )}
         takeaways={[
-          'Grupos de clientes: Segmentan por sector o volumen (ej. Hostelería, Grandes Cuentas) para heredar tarifa.',
-          'Cartera de vendedores: Cada comercial tiene zonas o provincias asignadas para seguimiento de objetivos.',
-          'Creación al vuelo: Si al crear un cliente falta su vendedor, grupo o tarifa, créalos desde el propio selector.',
+          tr('Grupos de clientes: Segmentan por sector o volumen (ej. Hostelería, Grandes Cuentas) para heredar tarifa.', 'Client groups: segment by sector or volume (e.g., HoReCa, Key Accounts) to inherit pricing.'),
+          tr('Cartera de vendedores: Cada comercial tiene zonas o provincias asignadas para seguimiento de objetivos.', 'Sales rep portfolios: assign regions and provinces per rep for clear account ownership.'),
+          tr('Creación al vuelo: Si al crear un cliente falta su vendedor, grupo o tarifa, créalos desde el propio selector.', 'On-the-fly creation: create a missing rep, group, or rate list right from the dropdown.'),
         ]}
       />
 
       <div className="flex flex-wrap items-center gap-1 p-1 bg-slate-100 rounded-lg w-fit">
         {(
           [
-            ['clients', `Clientes (${dataset.clients.length})`],
-            ['stores', `Tiendas (${dataset.stores.length})`],
-            ['distributors', `Distribuidores (${dataset.distributors.length})`],
-            ['groups', `Grupos (${dataset.clientGroups.length})`],
-            ['sellers', `Vendedores (${dataset.sellers.length})`],
+            ['clients', `${tr('Clientes', 'Clients')} (${dataset.clients.length})`],
+            ['stores', `${tr('Tiendas', 'Stores')} (${dataset.stores.length})`],
+            ['distributors', `${tr('Distribuidores', 'Distributors')} (${dataset.distributors.length})`],
+            ['groups', `${tr('Grupos', 'Groups')} (${dataset.clientGroups.length})`],
+            ['sellers', `${tr('Vendedores', 'Sales Reps')} (${dataset.sellers.length})`],
           ] as [NetTab, string][]
         ).map(([id, label]) => (
           <button
@@ -407,7 +590,7 @@ export const CommercialNetworkView: React.FC<CommercialNetworkViewProps> = ({
             type="text"
             value={search}
             onChange={(e) => setSearch(e.target.value)}
-            placeholder="Buscar por nombre, código, cadena o localidad..."
+            placeholder={tr('Buscar por nombre, código, cadena o localidad...', 'Search by name, code, chain, or city...')}
             className="w-full pl-9 pr-3 py-2 text-sm border border-slate-300 rounded-lg"
           />
         </div>
@@ -416,7 +599,7 @@ export const CommercialNetworkView: React.FC<CommercialNetworkViewProps> = ({
           onChange={(e) => setCityFilter(e.target.value)}
           className="px-3 py-2 text-sm border border-slate-300 rounded-lg"
         >
-          <option value="all">Todas las localidades</option>
+          <option value="all">{tr('Todas las localidades', 'All cities')}</option>
           {cities.map((c) => (
             <option key={c} value={c}>
               {c}
@@ -428,7 +611,7 @@ export const CommercialNetworkView: React.FC<CommercialNetworkViewProps> = ({
           onChange={(e) => setSellerFilter(e.target.value)}
           className="px-3 py-2 text-sm border border-slate-300 rounded-lg"
         >
-          <option value="all">Todos los vendedores</option>
+          <option value="all">{tr('Todos los vendedores', 'All sales reps')}</option>
           {dataset.sellers.map((s) => (
             <option key={s.id} value={s.id}>
               {s.firstName} {s.lastName}
@@ -444,13 +627,13 @@ export const CommercialNetworkView: React.FC<CommercialNetworkViewProps> = ({
             <table className="w-full text-left border-collapse text-sm">
               <thead>
                 <tr className="border-b border-slate-200 bg-slate-50 text-xs font-medium text-slate-500">
-                  <th className="py-3 px-4">Cliente</th>
-                  <th className="py-3 px-4">CIF/NIF</th>
-                  <th className="py-3 px-4">Ubicación</th>
-                  <th className="py-3 px-4">Grupo / Tarifa</th>
-                  <th className="py-3 px-4">Vendedor</th>
-                  <th className="py-3 px-4 text-right">Dto.</th>
-                  <th className="py-3 px-4 text-right">Acciones</th>
+                  <th className="py-3 px-4">{tr('Cliente', 'Client')}</th>
+                  <th className="py-3 px-4">{tr('CIF/NIF', 'Tax ID')}</th>
+                  <th className="py-3 px-4">{tr('Ubicación', 'Location')}</th>
+                  <th className="py-3 px-4">{tr('Grupo / Tarifa', 'Group / Rate list')}</th>
+                  <th className="py-3 px-4">{tr('Vendedor', 'Sales rep')}</th>
+                  <th className="py-3 px-4 text-right">{tr('Dto.', 'Disc.')}</th>
+                  <th className="py-3 px-4 text-right">{tr('Acciones', 'Actions')}</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100">
@@ -458,25 +641,52 @@ export const CommercialNetworkView: React.FC<CommercialNetworkViewProps> = ({
                   <tr key={c.id} className="hover:bg-slate-50">
                     <td className="py-3 px-4">
                       <p className="font-semibold text-slate-900">{c.tradeName}</p>
-                      <p className="text-xs text-slate-500 font-mono">{c.clientCode || '—'} · {c.clientType || '—'}</p>
+                      <p className="text-xs text-slate-500 font-mono">
+                        {c.clientCode || '—'} · {c.clientType ? translateCatalogOption(c.clientType, lang) : '—'}
+                      </p>
                     </td>
                     <td className="py-3 px-4 font-mono text-xs text-slate-600">{c.taxId || '—'}</td>
                     <td className="py-3 px-4 text-xs text-slate-600">
-                      {c.city || '—'}, {c.province || '—'}
+                      {c.city || '—'}, {c.province ? translateCatalogOption(c.province, lang) : '—'}
                     </td>
                     <td className="py-3 px-4 text-xs text-slate-600">
-                      {c.groupId ? groupMap.get(c.groupId) : 'Sin grupo'} · {c.tariffId ? tariffMap.get(c.tariffId) : 'Estándar'}
+                      {c.groupId ? groupMap.get(c.groupId) : tr('Sin grupo', 'No group')} · {c.tariffId ? tariffMap.get(c.tariffId) : tr('Estándar', 'Standard')}
                     </td>
                     <td className="py-3 px-4 text-xs text-slate-700">
-                      {c.sellerId ? sellerMap.get(c.sellerId) : <span className="text-amber-700">Sin asignar</span>}
+                      {c.sellerId ? sellerMap.get(c.sellerId) : <span className="text-amber-700">{tr('Sin asignar', 'Unassigned')}</span>}
                     </td>
                     <td className="py-3 px-4 text-right font-mono tabular-nums">{c.discountPct || 0}%</td>
                     <td className="py-3 px-4 text-right">
                       <button
                         type="button"
                         onClick={() => {
+                          setActionError('');
                           setEditId(c.id);
-                          setClientForm({ ...c });
+                          setClientForm({
+                            tradeName: c.tradeName,
+                            legalName: c.legalName || '',
+                            clientCode: c.clientCode || '',
+                            taxId: c.taxId || '',
+                            fiscalAddress: c.fiscalAddress || '',
+                            commercialAddress: c.commercialAddress || '',
+                            country: c.country || 'España',
+                            province: c.province || '',
+                            city: c.city || '',
+                            phone: c.phone || '',
+                            email: c.email || '',
+                            website: c.website || '',
+                            contactName: c.contactName || '',
+                            clientType: c.clientType || 'Empresa',
+                            businessActivity: c.businessActivity || '',
+                            paymentTerms: c.paymentTerms || '30 días',
+                            commercialConditions: c.commercialConditions || '',
+                            tariffId: c.tariffId || '',
+                            groupId: c.groupId || '',
+                            discountPct: c.discountPct || 0,
+                            sellerId: c.sellerId || '',
+                            notes: c.notes || '',
+                            status: c.status,
+                          });
                           setModalOpen(true);
                         }}
                         className="p-1.5 text-slate-500 hover:text-slate-900"
@@ -485,7 +695,7 @@ export const CommercialNetworkView: React.FC<CommercialNetworkViewProps> = ({
                       </button>
                       <button
                         type="button"
-                        onClick={() => void deleteRecord('clients', c.id, c.tradeName).then(onRefresh)}
+                        onClick={() => void handleDelete('clients', c.id, c.tradeName)}
                         className="p-1.5 text-slate-400 hover:text-rose-600"
                       >
                         <Trash2 className="w-4 h-4" />
@@ -512,8 +722,25 @@ export const CommercialNetworkView: React.FC<CommercialNetworkViewProps> = ({
                   <button
                     type="button"
                     onClick={() => {
+                      setActionError('');
                       setEditId(s.id);
-                      setStoreForm({ ...s });
+                      setStoreForm({
+                        tradeName: s.tradeName,
+                        address: s.address || '',
+                        city: s.city || '',
+                        province: s.province || '',
+                        country: s.country || 'España',
+                        phone: s.phone || '',
+                        email: s.email || '',
+                        openingHours: s.openingHours || '',
+                        storeType: s.storeType || 'Tienda Propia',
+                        parentCompany: s.parentCompany || '',
+                        commercialGroup: s.commercialGroup || '',
+                        chainName: s.chainName || '',
+                        sellerId: s.sellerId || '',
+                        groupId: s.groupId || '',
+                        status: s.status,
+                      });
                       setModalOpen(true);
                     }}
                     className="p-1 text-slate-500 hover:text-slate-900"
@@ -522,19 +749,21 @@ export const CommercialNetworkView: React.FC<CommercialNetworkViewProps> = ({
                   </button>
                   <button
                     type="button"
-                    onClick={() => void deleteRecord('stores', s.id, s.tradeName).then(onRefresh)}
+                    onClick={() => void handleDelete('stores', s.id, s.tradeName)}
                     className="p-1 text-slate-400 hover:text-rose-600"
                   >
                     <Trash2 className="w-4 h-4" />
                   </button>
                 </div>
               </div>
-              <p className="text-xs text-slate-600">{s.address || '—'} · {s.city || '—'}, {s.province || '—'}</p>
-              <p className="text-xs text-slate-500">
-                Cadena: <strong className="text-slate-700">{s.chainName || 'Independiente'}</strong> · Matriz: {s.parentCompany || '—'}
+              <p className="text-xs text-slate-600">
+                {s.address || '—'} · {s.city || '—'}, {s.province ? translateCatalogOption(s.province, lang) : '—'}
               </p>
               <p className="text-xs text-slate-500">
-                Horario: {s.openingHours || '—'} · Vendedor: {s.sellerId ? sellerMap.get(s.sellerId) : '—'}
+                {tr('Cadena:', 'Chain:')} <strong className="text-slate-700">{s.chainName || tr('Independiente', 'Independent')}</strong> · {tr('Matriz:', 'Parent co.:')} {s.parentCompany || '—'}
+              </p>
+              <p className="text-xs text-slate-500">
+                {tr('Horario:', 'Hours:')} {s.openingHours ? translateCatalogOption(s.openingHours, lang) : '—'} · {tr('Vendedor:', 'Sales rep:')} {s.sellerId ? sellerMap.get(s.sellerId) : '—'}
               </p>
             </div>
           ))}
@@ -548,14 +777,32 @@ export const CommercialNetworkView: React.FC<CommercialNetworkViewProps> = ({
               <div className="flex items-start justify-between gap-3">
                 <div>
                   <h3 className="font-semibold text-slate-900">{d.tradeName}</h3>
-                  <p className="text-xs text-slate-500">{d.legalName || '—'} · NIF: {d.taxId || '—'}</p>
+                  <p className="text-xs text-slate-500">{d.legalName || '—'} · {tr('NIF:', 'Tax ID:')} {d.taxId || '—'}</p>
                 </div>
                 <div className="flex items-center gap-1">
                   <button
                     type="button"
                     onClick={() => {
+                      setActionError('');
                       setEditId(d.id);
-                      setDistForm({ ...d });
+                      setDistForm({
+                        tradeName: d.tradeName,
+                        legalName: d.legalName || '',
+                        taxId: d.taxId || '',
+                        contactName: d.contactName || '',
+                        email: d.email || '',
+                        phone: d.phone || '',
+                        distributionZones: d.distributionZones || [],
+                        countries: d.countries || [],
+                        geographicCoverage: d.geographicCoverage || '',
+                        brandIds: d.brandIds || [],
+                        productIds: d.productIds || [],
+                        discountPct: d.discountPct ?? 15,
+                        commercialConditions: d.commercialConditions || '',
+                        tariffId: d.tariffId || '',
+                        sellerId: d.sellerId || '',
+                        status: d.status,
+                      });
                       setModalOpen(true);
                     }}
                     className="p-1 text-slate-500 hover:text-slate-900"
@@ -564,7 +811,7 @@ export const CommercialNetworkView: React.FC<CommercialNetworkViewProps> = ({
                   </button>
                   <button
                     type="button"
-                    onClick={() => void deleteRecord('distributors', d.id, d.tradeName).then(onRefresh)}
+                    onClick={() => void handleDelete('distributors', d.id, d.tradeName)}
                     className="p-1 text-slate-400 hover:text-rose-600"
                   >
                     <Trash2 className="w-4 h-4" />
@@ -572,10 +819,10 @@ export const CommercialNetworkView: React.FC<CommercialNetworkViewProps> = ({
                 </div>
               </div>
               <p className="text-xs text-slate-600">
-                Zonas: {(d.distributionZones || []).join(', ') || '—'} · Países: {(d.countries || []).join(', ') || '—'}
+                {tr('Zonas:', 'Zones:')} {(d.distributionZones || []).map((z) => translateCatalogOption(z, lang)).join(', ') || '—'} · {tr('Países:', 'Countries:')} {(d.countries || []).map((c) => translateCatalogOption(c, lang)).join(', ') || '—'}
               </p>
               <p className="text-xs text-slate-500">
-                Marcas: {(d.brandIds || []).length} · Productos distribuidos: {(d.productIds || []).length} · Dto.: {d.discountPct || 0}%
+                {tr('Marcas:', 'Brands:')} {(d.brandIds || []).length} · {tr('Productos distribuidos:', 'Distributed products:')} {(d.productIds || []).length} · {tr('Dto.:', 'Disc.:')} {d.discountPct || 0}%
               </p>
               {d.commercialConditions && <p className="text-xs text-slate-600">{d.commercialConditions}</p>}
             </div>
@@ -605,7 +852,7 @@ export const CommercialNetworkView: React.FC<CommercialNetworkViewProps> = ({
                       type="button"
                       onClick={(e) => {
                         e.stopPropagation();
-                        void deleteRecord('clientGroups', g.id, g.name).then(onRefresh);
+                        void handleDelete('clientGroups', g.id, g.name);
                       }}
                       className="p-1 text-slate-400 hover:text-rose-600"
                     >
@@ -613,7 +860,7 @@ export const CommercialNetworkView: React.FC<CommercialNetworkViewProps> = ({
                     </button>
                   </div>
                   <p className="text-xs text-slate-500">
-                    Tipo: {g.groupType} · Descuento: {g.discountPct || 0}% · <strong className="tabular-nums">{members.length} integrantes</strong>
+                    {tr('Tipo:', 'Type:')} {GROUP_TYPE_LABELS[g.groupType] || g.groupType} · {tr('Descuento:', 'Discount:')} {g.discountPct || 0}% · <strong className="tabular-nums">{members.length} {tr('integrantes', 'members')}</strong>
                   </p>
                   {g.description && <p className="text-xs text-slate-600">{g.description}</p>}
                 </div>
@@ -621,9 +868,13 @@ export const CommercialNetworkView: React.FC<CommercialNetworkViewProps> = ({
             })}
           </div>
           <div className="lg:col-span-5 bg-white border border-slate-200 rounded-xl p-5">
-            <h3 className="text-sm font-semibold text-slate-900 mb-3">Integrantes del grupo seleccionado</h3>
+            <h3 className="text-sm font-semibold text-slate-900 mb-3">
+              {tr('Integrantes del grupo seleccionado', 'Members in selected group')}
+            </h3>
             {!inspectGroupId ? (
-              <p className="text-xs text-slate-500">Haz clic en un grupo para ver sus clientes asignados.</p>
+              <p className="text-xs text-slate-500">
+                {tr('Haz clic en un grupo para ver sus clientes asignados.', 'Click a group card to inspect its assigned accounts.')}
+              </p>
             ) : (
               <ul className="divide-y divide-slate-100 text-sm">
                 {dataset.clients
@@ -662,10 +913,10 @@ export const CommercialNetworkView: React.FC<CommercialNetworkViewProps> = ({
                         {s.firstName} {s.lastName} <span className="text-xs font-mono text-slate-500">({s.sellerCode})</span>
                       </p>
                       <p className="text-xs text-slate-500 truncate">
-                        Zona: {s.commercialZone || '—'} · Provincias: {(s.provinces || []).join(', ') || '—'}
+                        {tr('Zona:', 'Territory:')} {s.commercialZone ? translateCatalogOption(s.commercialZone, lang) : '—'} · {tr('Provincias:', 'Regions:')} {(s.provinces || []).map((p) => translateCatalogOption(p, lang)).join(', ') || '—'}
                       </p>
                       <p className="text-xs text-slate-600 tabular-nums mt-0.5">
-                        Cartera: {cliCount} clientes · {strCount} tiendas · {dstCount} distribuidores
+                        {tr('Cartera:', 'Portfolio:')} {cliCount} {tr('clientes', 'clients')} · {strCount} {tr('tiendas', 'stores')} · {dstCount} {tr('distribuidores', 'distributors')}
                       </p>
                     </div>
                   </div>
@@ -674,8 +925,19 @@ export const CommercialNetworkView: React.FC<CommercialNetworkViewProps> = ({
                       type="button"
                       onClick={(e) => {
                         e.stopPropagation();
+                        setActionError('');
                         setEditId(s.id);
-                        setSellerForm({ ...s });
+                        setSellerForm({
+                          sellerCode: s.sellerCode,
+                          firstName: s.firstName,
+                          lastName: s.lastName,
+                          email: s.email || '',
+                          phone: s.phone || '',
+                          commercialZone: s.commercialZone || '',
+                          provinces: s.provinces || [],
+                          territories: s.territories || [],
+                          status: s.status,
+                        });
                         setModalOpen(true);
                       }}
                       className="p-1.5 text-slate-500 hover:text-slate-900"
@@ -686,7 +948,7 @@ export const CommercialNetworkView: React.FC<CommercialNetworkViewProps> = ({
                       type="button"
                       onClick={(e) => {
                         e.stopPropagation();
-                        void deleteRecord('sellers', s.id, `${s.firstName} ${s.lastName}`).then(onRefresh);
+                        void handleDelete('sellers', s.id, `${s.firstName} ${s.lastName}`);
                       }}
                       className="p-1.5 text-slate-400 hover:text-rose-600"
                     >
@@ -698,13 +960,17 @@ export const CommercialNetworkView: React.FC<CommercialNetworkViewProps> = ({
             })}
           </div>
           <div className="lg:col-span-5 bg-white border border-slate-200 rounded-xl p-5 space-y-3">
-            <h3 className="text-sm font-semibold text-slate-900">Cartera asignada al vendedor</h3>
+            <h3 className="text-sm font-semibold text-slate-900">
+              {tr('Cartera asignada al vendedor', 'Assigned rep portfolio')}
+            </h3>
             {!inspectSellerId ? (
-              <p className="text-xs text-slate-500">Selecciona un vendedor para consultar sus clientes, tiendas y distribuidores.</p>
+              <p className="text-xs text-slate-500">
+                {tr('Selecciona un vendedor para consultar sus clientes, tiendas y distribuidores.', 'Select a sales rep to inspect their clients, stores, and distributors.')}
+              </p>
             ) : (
               <div className="space-y-3 text-xs">
                 <div>
-                  <p className="font-semibold text-slate-700 mb-1">Clientes</p>
+                  <p className="font-semibold text-slate-700 mb-1">{tr('Clientes', 'Clients')}</p>
                   {dataset.clients
                     .filter((c) => c.sellerId === inspectSellerId)
                     .map((c) => (
@@ -712,7 +978,7 @@ export const CommercialNetworkView: React.FC<CommercialNetworkViewProps> = ({
                     ))}
                 </div>
                 <div>
-                  <p className="font-semibold text-slate-700 mb-1">Tiendas</p>
+                  <p className="font-semibold text-slate-700 mb-1">{tr('Tiendas', 'Stores')}</p>
                   {dataset.stores
                     .filter((st) => st.sellerId === inspectSellerId)
                     .map((st) => (
@@ -729,53 +995,59 @@ export const CommercialNetworkView: React.FC<CommercialNetworkViewProps> = ({
       <Modal
         open={modalOpen}
         onClose={() => setModalOpen(false)}
-        title={editId ? 'Editar registro comercial' : 'Nuevo registro comercial'}
+        title={editId ? tr('Editar registro comercial', 'Edit commercial record') : tr('Nuevo registro comercial', 'New commercial record')}
         size="lg"
       >
         <form onSubmit={handleSave} className="space-y-4">
+          {actionError && (
+            <div className="p-3 bg-rose-50 border border-rose-200 rounded-lg text-xs text-rose-700">
+              {actionError}
+            </div>
+          )}
+
           {tab === 'clients' && (
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
               <div>
-                <label className="block text-xs font-medium text-slate-700 mb-1">Nombre comercial *</label>
+                <label className="block text-xs font-medium text-slate-700 mb-1">{tr('Nombre comercial *', 'Trade name *')}</label>
                 <input type="text" required value={clientForm.tradeName} onChange={(e) => setClientForm({ ...clientForm, tradeName: e.target.value })} className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg" />
               </div>
               <div>
-                <label className="block text-xs font-medium text-slate-700 mb-1">Razón social</label>
+                <label className="block text-xs font-medium text-slate-700 mb-1">{tr('Razón social', 'Legal name')}</label>
                 <input type="text" value={clientForm.legalName || ''} onChange={(e) => setClientForm({ ...clientForm, legalName: e.target.value })} className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg" />
               </div>
               <div>
-                <label className="block text-xs font-medium text-slate-700 mb-1">CIF/NIF</label>
+                <label className="block text-xs font-medium text-slate-700 mb-1">{tr('CIF/NIF', 'Tax ID')}</label>
                 <input type="text" value={clientForm.taxId || ''} onChange={(e) => setClientForm({ ...clientForm, taxId: e.target.value })} className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg font-mono uppercase" />
               </div>
               <div>
-                <label className="block text-xs font-medium text-slate-700 mb-1">Tipo de cliente</label>
+                <label className="block text-xs font-medium text-slate-700 mb-1">{tr('Tipo de cliente', 'Client type')}</label>
                 <ConsistentSelect
                   value={clientForm.clientType || ''}
                   onChange={(val) => setClientForm({ ...clientForm, clientType: val })}
-                  options={CLIENT_TYPES}
-                  placeholder="Selecciona tipo..."
+                  options={localizedClientTypes}
+                  placeholder={tr('Selecciona tipo...', 'Select type...')}
                 />
               </div>
               <div>
-                <label className="block text-xs font-medium text-slate-700 mb-1">País</label>
+                <label className="block text-xs font-medium text-slate-700 mb-1">{tr('País', 'Country')}</label>
                 <ConsistentSelect
                   value={clientForm.country || ''}
                   onChange={(val) => setClientForm({ ...clientForm, country: val })}
-                  options={COUNTRIES}
-                  placeholder="Selecciona país..."
+                  options={localizedCountries}
+                  placeholder={tr('Selecciona país...', 'Select country...')}
                 />
               </div>
               <div>
-                <label className="block text-xs font-medium text-slate-700 mb-1">Provincia</label>
+                <label className="block text-xs font-medium text-slate-700 mb-1">{tr('Provincia', 'Province / Region')}</label>
                 <ConsistentSelect
                   value={clientForm.province || ''}
                   onChange={(val) => setClientForm({ ...clientForm, province: val })}
-                  options={PROVINCES_ES}
-                  placeholder="Selecciona provincia..."
+                  options={localizedProvinces}
+                  placeholder={tr('Selecciona provincia...', 'Select region...')}
                 />
               </div>
               <div>
-                <label className="block text-xs font-medium text-slate-700 mb-1">Localidad</label>
+                <label className="block text-xs font-medium text-slate-700 mb-1">{tr('Localidad', 'City')}</label>
                 <input type="text" value={clientForm.city || ''} onChange={(e) => setClientForm({ ...clientForm, city: e.target.value })} className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg" />
               </div>
               <div>
@@ -783,71 +1055,71 @@ export const CommercialNetworkView: React.FC<CommercialNetworkViewProps> = ({
                 <input type="email" value={clientForm.email || ''} onChange={(e) => setClientForm({ ...clientForm, email: e.target.value })} className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg" />
               </div>
               <div>
-                <label className="block text-xs font-medium text-slate-700 mb-1">Condiciones de pago</label>
+                <label className="block text-xs font-medium text-slate-700 mb-1">{tr('Condiciones de pago', 'Payment terms')}</label>
                 <ConsistentSelect
                   value={clientForm.paymentTerms || ''}
                   onChange={(val) => setClientForm({ ...clientForm, paymentTerms: val })}
-                  options={PAYMENT_TERMS}
-                  placeholder="Selecciona plazo..."
+                  options={localizedPaymentTerms}
+                  placeholder={tr('Selecciona plazo...', 'Select terms...')}
                 />
               </div>
               <div>
-                <label className="block text-xs font-medium text-slate-700 mb-1">Grupo de clientes</label>
+                <label className="block text-xs font-medium text-slate-700 mb-1">{tr('Grupo de clientes', 'Client group')}</label>
                 <SearchableCreatableSelect
                   value={clientForm.groupId || ''}
                   onChange={(val) => setClientForm({ ...clientForm, groupId: val })}
                   options={dataset.clientGroups.map((g) => ({
                     value: g.id,
                     label: g.name,
-                    sublabel: `Dto. ${g.discountPct || 0}%`,
+                    sublabel: `${tr('Dto.', 'Disc.')} ${g.discountPct || 0}%`,
                   }))}
-                  emptyOptionLabel="Sin grupo"
-                  placeholder="Buscar o crear grupo..."
-                  searchPlaceholder="Nombre del grupo..."
-                  createLabel="Crear grupo"
+                  emptyOptionLabel={tr('Sin grupo', 'No group')}
+                  placeholder={tr('Buscar o crear grupo...', 'Search or create group...')}
+                  searchPlaceholder={tr('Nombre del grupo...', 'Group name...')}
+                  createLabel={tr('Crear grupo', 'Create group')}
                   onCreateNew={handleQuickCreateGroup}
                 />
               </div>
               <div>
-                <label className="block text-xs font-medium text-slate-700 mb-1">Tarifa asignada</label>
+                <label className="block text-xs font-medium text-slate-700 mb-1">{tr('Tarifa asignada', 'Assigned rate list')}</label>
                 <SearchableCreatableSelect
                   value={clientForm.tariffId || ''}
                   onChange={(val) => setClientForm({ ...clientForm, tariffId: val })}
                   options={dataset.tariffs.map((t) => ({
                     value: t.id,
                     label: t.name,
-                    sublabel: `${t.discountPct || 0}% dto · ${t.currency}`,
+                    sublabel: `${t.discountPct || 0}% ${tr('dto', 'disc')} · ${t.currency}`,
                   }))}
-                  emptyOptionLabel="Tarifa general"
-                  placeholder="Buscar o crear tarifa..."
-                  searchPlaceholder="Nombre de tarifa..."
-                  createLabel="Crear tarifa"
+                  emptyOptionLabel={tr('Tarifa general', 'Standard rate')}
+                  placeholder={tr('Buscar o crear tarifa...', 'Search or create rate list...')}
+                  searchPlaceholder={tr('Nombre de tarifa...', 'Rate list name...')}
+                  createLabel={tr('Crear tarifa', 'Create rate list')}
                   onCreateNew={handleQuickCreateTariff}
                 />
               </div>
               <div>
-                <label className="block text-xs font-medium text-slate-700 mb-1">Vendedor responsable</label>
+                <label className="block text-xs font-medium text-slate-700 mb-1">{tr('Vendedor responsable', 'Assigned sales rep')}</label>
                 <SearchableCreatableSelect
                   value={clientForm.sellerId || ''}
                   onChange={(val) => setClientForm({ ...clientForm, sellerId: val })}
                   options={dataset.sellers.map((s) => ({
                     value: s.id,
                     label: `${s.firstName} ${s.lastName}`,
-                    sublabel: `${s.sellerCode} · ${s.commercialZone || 'General'}`,
+                    sublabel: `${s.sellerCode} · ${s.commercialZone ? translateCatalogOption(s.commercialZone, lang) : tr('General', 'General')}`,
                   }))}
-                  emptyOptionLabel="Sin asignar"
-                  placeholder="Buscar o crear vendedor..."
-                  searchPlaceholder="Nombre y apellidos..."
-                  createLabel="Crear vendedor"
+                  emptyOptionLabel={tr('Sin asignar', 'Unassigned')}
+                  placeholder={tr('Buscar o crear vendedor...', 'Search or create sales rep...')}
+                  searchPlaceholder={tr('Nombre y apellidos...', 'First and last name...')}
+                  createLabel={tr('Crear vendedor', 'Create sales rep')}
                   onCreateNew={handleQuickCreateSeller}
                 />
               </div>
               <div>
-                <label className="block text-xs font-medium text-slate-700 mb-1">Estado</label>
+                <label className="block text-xs font-medium text-slate-700 mb-1">{tr('Estado', 'Status')}</label>
                 <select value={clientForm.status} onChange={(e) => setClientForm({ ...clientForm, status: e.target.value as Client['status'] })} className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg">
-                  <option value="active">Activo</option>
-                  <option value="inactive">Inactivo</option>
-                  <option value="archived">Archivado</option>
+                  <option value="active">{tr('Activo', 'Active')}</option>
+                  <option value="inactive">{tr('Inactivo', 'Inactive')}</option>
+                  <option value="archived">{tr('Archivado', 'Archived')}</option>
                 </select>
               </div>
             </div>
@@ -856,63 +1128,63 @@ export const CommercialNetworkView: React.FC<CommercialNetworkViewProps> = ({
           {tab === 'stores' && (
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               <div>
-                <label className="block text-xs font-medium text-slate-700 mb-1">Nombre comercial *</label>
+                <label className="block text-xs font-medium text-slate-700 mb-1">{tr('Nombre comercial *', 'Trade name *')}</label>
                 <input type="text" required value={storeForm.tradeName} onChange={(e) => setStoreForm({ ...storeForm, tradeName: e.target.value })} className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg" />
               </div>
               <div>
-                <label className="block text-xs font-medium text-slate-700 mb-1">Tipo de establecimiento</label>
+                <label className="block text-xs font-medium text-slate-700 mb-1">{tr('Tipo de establecimiento', 'Store type')}</label>
                 <ConsistentSelect
                   value={storeForm.storeType || ''}
                   onChange={(val) => setStoreForm({ ...storeForm, storeType: val })}
-                  options={STORE_TYPES}
-                  placeholder="Selecciona tipo..."
+                  options={localizedStoreTypes}
+                  placeholder={tr('Selecciona tipo...', 'Select type...')}
                 />
               </div>
               <div>
-                <label className="block text-xs font-medium text-slate-700 mb-1">Cadena / Grupo</label>
+                <label className="block text-xs font-medium text-slate-700 mb-1">{tr('Cadena / Grupo', 'Chain / Group')}</label>
                 <input type="text" value={storeForm.chainName || ''} onChange={(e) => setStoreForm({ ...storeForm, chainName: e.target.value })} className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg" />
               </div>
               <div>
-                <label className="block text-xs font-medium text-slate-700 mb-1">Empresa matriz</label>
+                <label className="block text-xs font-medium text-slate-700 mb-1">{tr('Empresa matriz', 'Parent company')}</label>
                 <input type="text" value={storeForm.parentCompany || ''} onChange={(e) => setStoreForm({ ...storeForm, parentCompany: e.target.value })} className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg" />
               </div>
               <div>
-                <label className="block text-xs font-medium text-slate-700 mb-1">Dirección</label>
+                <label className="block text-xs font-medium text-slate-700 mb-1">{tr('Dirección', 'Street address')}</label>
                 <input type="text" value={storeForm.address || ''} onChange={(e) => setStoreForm({ ...storeForm, address: e.target.value })} className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg" />
               </div>
               <div>
-                <label className="block text-xs font-medium text-slate-700 mb-1">Localidad</label>
+                <label className="block text-xs font-medium text-slate-700 mb-1">{tr('Localidad', 'City')}</label>
                 <input type="text" value={storeForm.city || ''} onChange={(e) => setStoreForm({ ...storeForm, city: e.target.value })} className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg" />
               </div>
               <div>
-                <label className="block text-xs font-medium text-slate-700 mb-1">Provincia</label>
+                <label className="block text-xs font-medium text-slate-700 mb-1">{tr('Provincia', 'Province / Region')}</label>
                 <ConsistentSelect
                   value={storeForm.province || ''}
                   onChange={(val) => setStoreForm({ ...storeForm, province: val })}
-                  options={PROVINCES_ES}
-                  placeholder="Selecciona provincia..."
+                  options={localizedProvinces}
+                  placeholder={tr('Selecciona provincia...', 'Select region...')}
                 />
               </div>
               <div>
-                <label className="block text-xs font-medium text-slate-700 mb-1">País</label>
+                <label className="block text-xs font-medium text-slate-700 mb-1">{tr('País', 'Country')}</label>
                 <ConsistentSelect
                   value={storeForm.country || ''}
                   onChange={(val) => setStoreForm({ ...storeForm, country: val })}
-                  options={COUNTRIES}
-                  placeholder="Selecciona país..."
+                  options={localizedCountries}
+                  placeholder={tr('Selecciona país...', 'Select country...')}
                 />
               </div>
               <div>
-                <label className="block text-xs font-medium text-slate-700 mb-1">Horario comercial</label>
+                <label className="block text-xs font-medium text-slate-700 mb-1">{tr('Horario comercial', 'Opening hours')}</label>
                 <ConsistentSelect
                   value={storeForm.openingHours || ''}
                   onChange={(val) => setStoreForm({ ...storeForm, openingHours: val })}
-                  options={OPENING_HOURS}
-                  placeholder="Selecciona horario..."
+                  options={localizedOpeningHours}
+                  placeholder={tr('Selecciona horario...', 'Select hours...')}
                 />
               </div>
               <div>
-                <label className="block text-xs font-medium text-slate-700 mb-1">Vendedor asignado</label>
+                <label className="block text-xs font-medium text-slate-700 mb-1">{tr('Vendedor asignado', 'Assigned sales rep')}</label>
                 <SearchableCreatableSelect
                   value={storeForm.sellerId || ''}
                   onChange={(val) => setStoreForm({ ...storeForm, sellerId: val })}
@@ -921,18 +1193,18 @@ export const CommercialNetworkView: React.FC<CommercialNetworkViewProps> = ({
                     label: `${s.firstName} ${s.lastName}`,
                     sublabel: s.sellerCode,
                   }))}
-                  emptyOptionLabel="Sin asignar"
-                  placeholder="Buscar o crear vendedor..."
-                  createLabel="Crear vendedor"
+                  emptyOptionLabel={tr('Sin asignar', 'Unassigned')}
+                  placeholder={tr('Buscar o crear vendedor...', 'Search or create sales rep...')}
+                  createLabel={tr('Crear vendedor', 'Create sales rep')}
                   onCreateNew={handleQuickCreateSeller}
                 />
               </div>
               <div>
-                <label className="block text-xs font-medium text-slate-700 mb-1">Estado</label>
+                <label className="block text-xs font-medium text-slate-700 mb-1">{tr('Estado', 'Status')}</label>
                 <select value={storeForm.status} onChange={(e) => setStoreForm({ ...storeForm, status: e.target.value as Store['status'] })} className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg">
-                  <option value="active">Activa</option>
-                  <option value="inactive">Inactiva</option>
-                  <option value="archived">Archivada</option>
+                  <option value="active">{tr('Activa', 'Active')}</option>
+                  <option value="inactive">{tr('Inactiva', 'Inactive')}</option>
+                  <option value="archived">{tr('Archivada', 'Archived')}</option>
                 </select>
               </div>
             </div>
@@ -941,33 +1213,33 @@ export const CommercialNetworkView: React.FC<CommercialNetworkViewProps> = ({
           {tab === 'distributors' && (
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               <div>
-                <label className="block text-xs font-medium text-slate-700 mb-1">Nombre comercial *</label>
+                <label className="block text-xs font-medium text-slate-700 mb-1">{tr('Nombre comercial *', 'Trade name *')}</label>
                 <input type="text" required value={distForm.tradeName} onChange={(e) => setDistForm({ ...distForm, tradeName: e.target.value })} className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg" />
               </div>
               <div>
-                <label className="block text-xs font-medium text-slate-700 mb-1">CIF/NIF</label>
+                <label className="block text-xs font-medium text-slate-700 mb-1">{tr('CIF/NIF', 'Tax ID')}</label>
                 <input type="text" value={distForm.taxId || ''} onChange={(e) => setDistForm({ ...distForm, taxId: e.target.value })} className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg font-mono uppercase" />
               </div>
               <MultiSelectChips
-                label="Zonas de distribución"
+                label={tr('Zonas de distribución', 'Distribution zones')}
                 values={distForm.distributionZones || []}
                 onChange={(next) => setDistForm({ ...distForm, distributionZones: next })}
-                options={DISTRIBUTION_ZONES}
-                placeholder="+ Seleccionar zona..."
+                options={localizedDistZones}
+                placeholder={tr('+ Seleccionar zona...', '+ Select zone...')}
               />
               <MultiSelectChips
-                label="Países asignados"
+                label={tr('Países asignados', 'Assigned countries')}
                 values={distForm.countries || []}
                 onChange={(next) => setDistForm({ ...distForm, countries: next })}
-                options={COUNTRIES}
-                placeholder="+ Seleccionar país..."
+                options={localizedCountries}
+                placeholder={tr('+ Seleccionar país...', '+ Select country...')}
               />
               <div>
-                <label className="block text-xs font-medium text-slate-700 mb-1">Descuento (%)</label>
-                <input type="number" value={distForm.discountPct ?? 0} onChange={(e) => setDistForm({ ...distForm, discountPct: Number(e.target.value) })} className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg font-mono" />
+                <label className="block text-xs font-medium text-slate-700 mb-1">{tr('Descuento (%)', 'Discount (%)')}</label>
+                <input type="number" min="0" max="100" value={distForm.discountPct ?? 0} onChange={(e) => setDistForm({ ...distForm, discountPct: Number(e.target.value) })} className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg font-mono" />
               </div>
               <div>
-                <label className="block text-xs font-medium text-slate-700 mb-1">Vendedor asignado</label>
+                <label className="block text-xs font-medium text-slate-700 mb-1">{tr('Vendedor asignado', 'Assigned sales rep')}</label>
                 <SearchableCreatableSelect
                   value={distForm.sellerId || ''}
                   onChange={(val) => setDistForm({ ...distForm, sellerId: val })}
@@ -976,22 +1248,22 @@ export const CommercialNetworkView: React.FC<CommercialNetworkViewProps> = ({
                     label: `${s.firstName} ${s.lastName}`,
                     sublabel: s.sellerCode,
                   }))}
-                  emptyOptionLabel="Sin asignar"
-                  placeholder="Buscar o crear vendedor..."
-                  createLabel="Crear vendedor"
+                  emptyOptionLabel={tr('Sin asignar', 'Unassigned')}
+                  placeholder={tr('Buscar o crear vendedor...', 'Search or create sales rep...')}
+                  createLabel={tr('Crear vendedor', 'Create sales rep')}
                   onCreateNew={handleQuickCreateSeller}
                 />
               </div>
               <div>
-                <label className="block text-xs font-medium text-slate-700 mb-1">Estado</label>
+                <label className="block text-xs font-medium text-slate-700 mb-1">{tr('Estado', 'Status')}</label>
                 <select value={distForm.status} onChange={(e) => setDistForm({ ...distForm, status: e.target.value as Distributor['status'] })} className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg">
-                  <option value="active">Activo</option>
-                  <option value="inactive">Inactivo</option>
-                  <option value="archived">Archivado</option>
+                  <option value="active">{tr('Activo', 'Active')}</option>
+                  <option value="inactive">{tr('Inactivo', 'Inactive')}</option>
+                  <option value="archived">{tr('Archivado', 'Archived')}</option>
                 </select>
               </div>
               <div className="sm:col-span-2">
-                <label className="block text-xs font-medium text-slate-700 mb-1">Condiciones comerciales</label>
+                <label className="block text-xs font-medium text-slate-700 mb-1">{tr('Condiciones comerciales', 'Commercial terms')}</label>
                 <textarea rows={2} value={distForm.commercialConditions || ''} onChange={(e) => setDistForm({ ...distForm, commercialConditions: e.target.value })} className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg" />
               </div>
             </div>
@@ -1000,39 +1272,39 @@ export const CommercialNetworkView: React.FC<CommercialNetworkViewProps> = ({
           {tab === 'groups' && (
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               <div>
-                <label className="block text-xs font-medium text-slate-700 mb-1">Nombre del grupo *</label>
+                <label className="block text-xs font-medium text-slate-700 mb-1">{tr('Nombre del grupo *', 'Group name *')}</label>
                 <input type="text" required value={groupForm.name} onChange={(e) => setGroupForm({ ...groupForm, name: e.target.value })} className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg" />
               </div>
               <div>
-                <label className="block text-xs font-medium text-slate-700 mb-1">Criterio de agrupación</label>
+                <label className="block text-xs font-medium text-slate-700 mb-1">{tr('Criterio de agrupación', 'Grouping criterion')}</label>
                 <select value={groupForm.groupType} onChange={(e) => setGroupForm({ ...groupForm, groupType: e.target.value as ClientGroup['groupType'] })} className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg">
-                  <option value="sector">Por sector</option>
-                  <option value="size">Por tamaño</option>
-                  <option value="location">Por ubicación</option>
-                  <option value="volume">Por volumen comercial</option>
-                  <option value="stores">Grupo de tiendas</option>
-                  <option value="distributors">Grupo de distribuidores</option>
+                  <option value="sector">{GROUP_TYPE_LABELS.sector}</option>
+                  <option value="size">{GROUP_TYPE_LABELS.size}</option>
+                  <option value="location">{GROUP_TYPE_LABELS.location}</option>
+                  <option value="volume">{GROUP_TYPE_LABELS.volume}</option>
+                  <option value="stores">{GROUP_TYPE_LABELS.stores}</option>
+                  <option value="distributors">{GROUP_TYPE_LABELS.distributors}</option>
                 </select>
               </div>
               <div>
-                <label className="block text-xs font-medium text-slate-700 mb-1">Tarifa por defecto</label>
+                <label className="block text-xs font-medium text-slate-700 mb-1">{tr('Tarifa por defecto', 'Default rate list')}</label>
                 <SearchableCreatableSelect
                   value={groupForm.tariffId || ''}
                   onChange={(val) => setGroupForm({ ...groupForm, tariffId: val })}
                   options={dataset.tariffs.map((t) => ({
                     value: t.id,
                     label: t.name,
-                    sublabel: `${t.discountPct || 0}% dto`,
+                    sublabel: `${t.discountPct || 0}% ${tr('dto', 'disc')}`,
                   }))}
-                  emptyOptionLabel="Tarifa general"
-                  placeholder="Buscar o crear tarifa..."
-                  createLabel="Crear tarifa"
+                  emptyOptionLabel={tr('Tarifa general', 'Standard rate')}
+                  placeholder={tr('Buscar o crear tarifa...', 'Search or create rate list...')}
+                  createLabel={tr('Crear tarifa', 'Create rate list')}
                   onCreateNew={handleQuickCreateTariff}
                 />
               </div>
               <div>
-                <label className="block text-xs font-medium text-slate-700 mb-1">Descuento grupo (%)</label>
-                <input type="number" value={groupForm.discountPct ?? 0} onChange={(e) => setGroupForm({ ...groupForm, discountPct: Number(e.target.value) })} className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg font-mono" />
+                <label className="block text-xs font-medium text-slate-700 mb-1">{tr('Descuento grupo (%)', 'Group discount (%)')}</label>
+                <input type="number" min="0" max="100" value={groupForm.discountPct ?? 0} onChange={(e) => setGroupForm({ ...groupForm, discountPct: Number(e.target.value) })} className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg font-mono" />
               </div>
             </div>
           )}
@@ -1040,24 +1312,24 @@ export const CommercialNetworkView: React.FC<CommercialNetworkViewProps> = ({
           {tab === 'sellers' && (
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               <div>
-                <label className="block text-xs font-medium text-slate-700 mb-1">Código vendedor *</label>
+                <label className="block text-xs font-medium text-slate-700 mb-1">{tr('Código vendedor *', 'Rep code *')}</label>
                 <input type="text" required value={sellerForm.sellerCode} onChange={(e) => setSellerForm({ ...sellerForm, sellerCode: e.target.value })} className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg font-mono" />
               </div>
               <div>
-                <label className="block text-xs font-medium text-slate-700 mb-1">Zona comercial</label>
+                <label className="block text-xs font-medium text-slate-700 mb-1">{tr('Zona comercial', 'Sales territory')}</label>
                 <ConsistentSelect
                   value={sellerForm.commercialZone || ''}
                   onChange={(val) => setSellerForm({ ...sellerForm, commercialZone: val })}
-                  options={COMMERCIAL_ZONES}
-                  placeholder="Selecciona zona..."
+                  options={localizedCommercialZones}
+                  placeholder={tr('Selecciona zona...', 'Select territory...')}
                 />
               </div>
               <div>
-                <label className="block text-xs font-medium text-slate-700 mb-1">Nombre *</label>
+                <label className="block text-xs font-medium text-slate-700 mb-1">{tr('Nombre *', 'First name *')}</label>
                 <input type="text" required value={sellerForm.firstName} onChange={(e) => setSellerForm({ ...sellerForm, firstName: e.target.value })} className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg" />
               </div>
               <div>
-                <label className="block text-xs font-medium text-slate-700 mb-1">Apellidos *</label>
+                <label className="block text-xs font-medium text-slate-700 mb-1">{tr('Apellidos *', 'Last name *')}</label>
                 <input type="text" required value={sellerForm.lastName} onChange={(e) => setSellerForm({ ...sellerForm, lastName: e.target.value })} className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg" />
               </div>
               <div>
@@ -1065,19 +1337,19 @@ export const CommercialNetworkView: React.FC<CommercialNetworkViewProps> = ({
                 <input type="email" value={sellerForm.email || ''} onChange={(e) => setSellerForm({ ...sellerForm, email: e.target.value })} className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg" />
               </div>
               <div>
-                <label className="block text-xs font-medium text-slate-700 mb-1">Estado</label>
+                <label className="block text-xs font-medium text-slate-700 mb-1">{tr('Estado', 'Status')}</label>
                 <select value={sellerForm.status} onChange={(e) => setSellerForm({ ...sellerForm, status: e.target.value as Seller['status'] })} className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg">
-                  <option value="active">Activo</option>
-                  <option value="inactive">Inactivo</option>
+                  <option value="active">{tr('Activo', 'Active')}</option>
+                  <option value="inactive">{tr('Inactivo', 'Inactive')}</option>
                 </select>
               </div>
               <div className="sm:col-span-2">
                 <MultiSelectChips
-                  label="Provincias asignadas"
+                  label={tr('Provincias asignadas', 'Assigned provinces / regions')}
                   values={sellerForm.provinces || []}
                   onChange={(next) => setSellerForm({ ...sellerForm, provinces: next })}
-                  options={PROVINCES_ES}
-                  placeholder="+ Añadir provincia..."
+                  options={localizedProvinces}
+                  placeholder={tr('+ Añadir provincia...', '+ Add region...')}
                 />
               </div>
             </div>
@@ -1085,10 +1357,10 @@ export const CommercialNetworkView: React.FC<CommercialNetworkViewProps> = ({
 
           <div className="flex justify-end gap-2 pt-2">
             <button type="button" onClick={() => setModalOpen(false)} className="px-4 py-2 text-sm bg-slate-100 rounded-lg">
-              Cancelar
+              {tr('Cancelar', 'Cancel')}
             </button>
-            <button type="submit" className="px-4 py-2 text-sm text-white bg-slate-900 rounded-lg">
-              Guardar
+            <button type="submit" disabled={saving} className="px-4 py-2 text-sm text-white bg-slate-900 rounded-lg disabled:opacity-50">
+              {saving ? tr('Guardando...', 'Saving...') : tr('Guardar', 'Save')}
             </button>
           </div>
         </form>

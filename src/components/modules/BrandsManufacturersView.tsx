@@ -1,8 +1,9 @@
 import React, { useMemo, useState } from 'react';
-import { Award, Building2, Edit3, ExternalLink, Plus, Trash2 } from 'lucide-react';
+import { AlertCircle, Award, Building2, Edit3, ExternalLink, Plus, Trash2, X } from 'lucide-react';
 import { createRecord, deleteRecord, updateRecord } from '../../services/catalogService';
 import type { Brand, CatalogDataset, Manufacturer } from '../../types/catalog';
-import { COUNTRIES } from '../../constants/catalogOptions';
+import { COUNTRIES, toLocalizedOptions, translateCatalogOption } from '../../constants/catalogOptions';
+import { useI18n } from '../../i18n/I18nContext';
 import { formatCurrency } from '../../utils/formatters';
 import { sanitizeExternalHref, sanitizeMediaSrc } from '../../utils/urlSecurity';
 import { ConsistentSelect } from '../ui/ConsistentSelect';
@@ -19,11 +20,15 @@ export const BrandsManufacturersView: React.FC<BrandsManufacturersViewProps> = (
   dataset,
   onRefresh,
 }) => {
+  const { lang, tr } = useI18n();
   const [tab, setTab] = useState<'brands' | 'manufacturers'>('brands');
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [modalOpen, setModalOpen] = useState(false);
   const [editingBrand, setEditingBrand] = useState<Brand | null>(null);
   const [editingMfg, setEditingMfg] = useState<Manufacturer | null>(null);
+  const [actionError, setActionError] = useState('');
+
+  const localizedCountries = useMemo(() => toLocalizedOptions(COUNTRIES, lang), [lang]);
 
   const [brandForm, setBrandForm] = useState({
     name: '',
@@ -53,6 +58,7 @@ export const BrandsManufacturersView: React.FC<BrandsManufacturersViewProps> = (
   }, [selectedId, tab, dataset.products]);
 
   const openNew = () => {
+    setActionError('');
     if (tab === 'brands') {
       setEditingBrand(null);
       setBrandForm({ name: '', description: '', country: '', website: '', contactEmail: '', contactPhone: '', logoUrl: '' });
@@ -65,32 +71,73 @@ export const BrandsManufacturersView: React.FC<BrandsManufacturersViewProps> = (
 
   const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (tab === 'brands') {
-      if (!brandForm.name.trim()) return;
-      if (editingBrand) {
-        await updateRecord('brands', editingBrand.id, brandForm, brandForm.name, 'Marca actualizada');
+    setActionError('');
+    try {
+      if (tab === 'brands') {
+        const name = brandForm.name.trim().slice(0, 160);
+        if (!name) return;
+        const payload = {
+          name,
+          description: brandForm.description.trim().slice(0, 2000),
+          country: brandForm.country.trim().slice(0, 100),
+          website: brandForm.website.trim().slice(0, 300),
+          contactEmail: brandForm.contactEmail.trim().slice(0, 160),
+          contactPhone: brandForm.contactPhone.trim().slice(0, 64),
+          logoUrl: brandForm.logoUrl.trim().slice(0, 150000),
+        };
+        if (editingBrand) {
+          await updateRecord('brands', editingBrand.id, payload, name, tr('Marca actualizada', 'Brand updated'));
+        } else {
+          await createRecord('brands', 'brd', payload, name, `${tr('Nueva marca registrada', 'Registered new brand')}: ${name}`);
+        }
       } else {
-        await createRecord('brands', 'brd', brandForm, brandForm.name, `Nueva marca registrada: ${brandForm.name}`);
+        const name = mfgForm.name.trim().slice(0, 160);
+        if (!name) return;
+        const payload = {
+          name,
+          country: mfgForm.country.trim().slice(0, 100),
+          website: mfgForm.website.trim().slice(0, 300),
+          contactName: mfgForm.contactName.trim().slice(0, 160),
+          contactEmail: mfgForm.contactEmail.trim().slice(0, 160),
+          contactPhone: mfgForm.contactPhone.trim().slice(0, 64),
+          notes: mfgForm.notes.trim().slice(0, 2000),
+        };
+        if (editingMfg) {
+          await updateRecord('manufacturers', editingMfg.id, payload, name, tr('Fabricante actualizado', 'Manufacturer updated'));
+        } else {
+          await createRecord('manufacturers', 'mfg', payload, name, `${tr('Nuevo fabricante registrado', 'Registered new manufacturer')}: ${name}`);
+        }
       }
-    } else {
-      if (!mfgForm.name.trim()) return;
-      if (editingMfg) {
-        await updateRecord('manufacturers', editingMfg.id, mfgForm, mfgForm.name, 'Fabricante actualizado');
-      } else {
-        await createRecord('manufacturers', 'mfg', mfgForm, mfgForm.name, `Nuevo fabricante registrado: ${mfgForm.name}`);
-      }
+      setModalOpen(false);
+      await onRefresh();
+    } catch (err) {
+      setActionError(err instanceof Error ? err.message : tr('No se pudo guardar el registro.', 'Could not save record.'));
     }
-    setModalOpen(false);
-    await onRefresh();
+  };
+
+  const handleDeleteEntity = async (col: 'brands' | 'manufacturers', id: string, name: string) => {
+    setActionError('');
+    try {
+      await deleteRecord(col, id, name);
+      if (selectedId === id) setSelectedId(null);
+      await onRefresh();
+    } catch (err) {
+      setActionError(err instanceof Error ? err.message : tr('No se pudo eliminar el registro.', 'Could not delete record.'));
+    }
   };
 
   return (
     <div className="space-y-6">
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
         <div>
-          <h1 className="text-2xl font-bold text-slate-900">Marcas y Fabricantes</h1>
+          <h1 className="text-2xl font-bold text-slate-900">
+            {tr('Marcas y Fabricantes', 'Brands & Manufacturers')}
+          </h1>
           <p className="text-sm text-slate-500 mt-1">
-            Directorio de marcas comerciales, logotipos, fabricantes y consulta de su catálogo vinculado
+            {tr(
+              'Directorio de marcas comerciales, logotipos, fabricantes y consulta de su catálogo vinculado',
+              'Directory of commercial brands, logos, manufacturers, and their linked product catalog'
+            )}
           </p>
         </div>
         <button
@@ -99,21 +146,23 @@ export const BrandsManufacturersView: React.FC<BrandsManufacturersViewProps> = (
           className="inline-flex items-center gap-2 px-4 py-2 text-sm font-medium text-white bg-slate-900 hover:bg-slate-800 rounded-lg whitespace-nowrap shrink-0"
         >
           <Plus className="w-4 h-4" />
-          {tab === 'brands' ? 'Nueva marca' : 'Nuevo fabricante'}
+          {tab === 'brands' ? tr('Nueva marca', 'New brand') : tr('Nuevo fabricante', 'New manufacturer')}
         </button>
       </div>
 
       <ModuleGuideBanner
-        title="Diferencia entre Marca y Fabricante en una empresa"
-        summary="Separar la marca comercial del fabricante real evita problemas legales, logísticos y de etiquetado cuando varias marcas comparten fábrica o un fabricante produce marca blanca."
+        title={tr('Diferencia entre Marca y Fabricante en una empresa', 'Difference between Brand and Manufacturer')}
+        summary={tr(
+          'Separar la marca comercial del fabricante real evita problemas legales, logísticos y de etiquetado cuando varias marcas comparten fábrica o un fabricante produce marca blanca.',
+          'Separating the commercial brand from the actual manufacturer prevents legal, logistics, and labeling issues when brands share factories or produce private-label goods.'
+        )}
         takeaways={[
-          'Marca: identidad visible para el cliente final (logotipo, catálogo digital y posicionamiento).',
-          'Fabricante: entidad industrial responsable de la producción, garantías y homologaciones.',
-          'Consulta rápida: selecciona cualquier tarjeta para auditar todos sus SKUs y PVP vinculados.',
+          tr('Marca: identidad visible para el cliente final (logotipo, catálogo digital y posicionamiento).', 'Brand: customer-facing identity (logo, digital catalog, and positioning).'),
+          tr('Fabricante: entidad industrial responsable de la producción, garantías y homologaciones.', 'Manufacturer: industrial entity responsible for production, warranties, and certifications.'),
+          tr('Consulta rápida: selecciona cualquier tarjeta para auditar todos sus SKUs y PVP vinculados.', 'Quick inspection: click any card to inspect all linked SKUs and base prices.'),
         ]}
       />
 
-      {/* Segmented Control */}
       <div className="inline-flex items-center gap-1 p-1 bg-slate-100 rounded-lg">
         <button
           type="button"
@@ -125,7 +174,7 @@ export const BrandsManufacturersView: React.FC<BrandsManufacturersViewProps> = (
             tab === 'brands' ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-600 hover:text-slate-900'
           }`}
         >
-          Marcas ({dataset.brands.length})
+          {tr('Marcas', 'Brands')} ({dataset.brands.length})
         </button>
         <button
           type="button"
@@ -137,16 +186,28 @@ export const BrandsManufacturersView: React.FC<BrandsManufacturersViewProps> = (
             tab === 'manufacturers' ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-600 hover:text-slate-900'
           }`}
         >
-          Fabricantes ({dataset.manufacturers.length})
+          {tr('Fabricantes', 'Manufacturers')} ({dataset.manufacturers.length})
         </button>
       </div>
+
+      {actionError && !modalOpen && (
+        <div className="p-3 bg-rose-50 border border-rose-200 rounded-xl text-xs text-rose-800 flex items-center justify-between gap-2">
+          <span className="inline-flex items-center gap-2">
+            <AlertCircle className="w-4 h-4 shrink-0" />
+            {actionError}
+          </span>
+          <button type="button" onClick={() => setActionError('')} className="p-0.5 text-rose-600 hover:text-rose-900">
+            <X className="w-3.5 h-3.5" />
+          </button>
+        </div>
+      )}
 
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
         <div className="lg:col-span-7 grid grid-cols-1 sm:grid-cols-2 gap-4">
           {tab === 'brands' ? (
             dataset.brands.length === 0 ? (
               <div className="sm:col-span-2 bg-white border border-slate-200 rounded-xl p-8 text-center text-sm text-slate-500">
-                No hay marcas registradas.
+                {tr('No hay marcas registradas.', 'No brands registered yet.')}
               </div>
             ) : (
               dataset.brands.map((b) => {
@@ -172,7 +233,7 @@ export const BrandsManufacturersView: React.FC<BrandsManufacturersViewProps> = (
                         <div className="min-w-0">
                           <h3 className="text-base font-semibold text-slate-900 truncate">{b.name}</h3>
                           <p className="text-xs text-slate-500 truncate">
-                            {b.country || 'País sin definir'} · <span className="tabular-nums">{count} productos</span>
+                            {b.country ? translateCatalogOption(b.country, lang) : tr('País sin definir', 'Country not set')} · <span className="tabular-nums">{count} {tr('productos', 'products')}</span>
                           </p>
                         </div>
                       </div>
@@ -201,7 +262,7 @@ export const BrandsManufacturersView: React.FC<BrandsManufacturersViewProps> = (
                           type="button"
                           onClick={(e) => {
                             e.stopPropagation();
-                            void deleteRecord('brands', b.id, b.name).then(onRefresh);
+                            void handleDeleteEntity('brands', b.id, b.name);
                           }}
                           className="p-1.5 text-slate-400 hover:text-rose-600 rounded hover:bg-rose-50"
                         >
@@ -220,7 +281,7 @@ export const BrandsManufacturersView: React.FC<BrandsManufacturersViewProps> = (
                           onClick={(e) => e.stopPropagation()}
                           className="inline-flex items-center gap-1 text-blue-700 hover:underline"
                         >
-                          Web <ExternalLink className="w-3 h-3" />
+                          {tr('Web', 'Website')} <ExternalLink className="w-3 h-3" />
                         </a>
                       )}
                     </div>
@@ -230,7 +291,7 @@ export const BrandsManufacturersView: React.FC<BrandsManufacturersViewProps> = (
             )
           ) : dataset.manufacturers.length === 0 ? (
             <div className="sm:col-span-2 bg-white border border-slate-200 rounded-xl p-8 text-center text-sm text-slate-500">
-              No hay fabricantes registrados.
+              {tr('No hay fabricantes registrados.', 'No manufacturers registered yet.')}
             </div>
           ) : (
             dataset.manufacturers.map((m) => {
@@ -252,7 +313,7 @@ export const BrandsManufacturersView: React.FC<BrandsManufacturersViewProps> = (
                       <div className="min-w-0">
                         <h3 className="text-base font-semibold text-slate-900 truncate">{m.name}</h3>
                         <p className="text-xs text-slate-500 truncate">
-                          {m.country || 'País sin definir'} · <span className="tabular-nums">{count} productos</span>
+                          {m.country ? translateCatalogOption(m.country, lang) : tr('País sin definir', 'Country not set')} · <span className="tabular-nums">{count} {tr('productos', 'products')}</span>
                         </p>
                       </div>
                     </div>
@@ -281,7 +342,7 @@ export const BrandsManufacturersView: React.FC<BrandsManufacturersViewProps> = (
                         type="button"
                         onClick={(e) => {
                           e.stopPropagation();
-                          void deleteRecord('manufacturers', m.id, m.name).then(onRefresh);
+                          void handleDeleteEntity('manufacturers', m.id, m.name);
                         }}
                         className="p-1.5 text-slate-400 hover:text-rose-600 rounded hover:bg-rose-50"
                       >
@@ -290,7 +351,7 @@ export const BrandsManufacturersView: React.FC<BrandsManufacturersViewProps> = (
                     </div>
                   </div>
                   <p className="text-xs text-slate-600">
-                    Contacto: {m.contactName || '—'} · {m.contactEmail || '—'}
+                    {tr('Contacto:', 'Contact:')} {m.contactName || '—'} · {m.contactEmail || '—'}
                   </p>
                 </div>
               );
@@ -298,22 +359,23 @@ export const BrandsManufacturersView: React.FC<BrandsManufacturersViewProps> = (
           )}
         </div>
 
-        {/* Linked Catalog Panel */}
         <div className="lg:col-span-5 bg-white border border-slate-200 rounded-xl overflow-hidden">
           <div className="px-5 py-4 border-b border-slate-200">
             <h2 className="text-sm font-semibold text-slate-900">
               {selectedId
-                ? `Catálogo vinculado (${relatedProducts.length})`
-                : `Selecciona ${tab === 'brands' ? 'una marca' : 'un fabricante'} para ver sus productos`}
+                ? `${tr('Catálogo vinculado', 'Linked catalog')} (${relatedProducts.length})`
+                : tab === 'brands'
+                  ? tr('Selecciona una marca para ver sus productos', 'Select a brand to inspect its products')
+                  : tr('Selecciona un fabricante para ver sus productos', 'Select a manufacturer to inspect its products')}
             </h2>
           </div>
           {!selectedId ? (
             <div className="p-8 text-center text-sm text-slate-500">
-              Haz clic en cualquier tarjeta para inspeccionar su catálogo de referencias.
+              {tr('Haz clic en cualquier tarjeta para inspeccionar su catálogo de referencias.', 'Click any card to inspect its linked product SKUs.')}
             </div>
           ) : relatedProducts.length === 0 ? (
             <div className="p-8 text-center text-sm text-slate-500">
-              Sin productos vinculados actualmente.
+              {tr('Sin productos vinculados actualmente.', 'No linked products yet.')}
             </div>
           ) : (
             <ul className="divide-y divide-slate-100">
@@ -335,27 +397,31 @@ export const BrandsManufacturersView: React.FC<BrandsManufacturersViewProps> = (
         </div>
       </div>
 
-      {/* Modal */}
       <Modal
         open={modalOpen}
         onClose={() => setModalOpen(false)}
         title={
           tab === 'brands'
             ? editingBrand
-              ? 'Editar marca'
-              : 'Nueva marca comercial'
+              ? tr('Editar marca', 'Edit brand')
+              : tr('Nueva marca comercial', 'New commercial brand')
             : editingMfg
-              ? 'Editar fabricante'
-              : 'Nuevo fabricante'
+              ? tr('Editar fabricante', 'Edit manufacturer')
+              : tr('Nuevo fabricante', 'New manufacturer')
         }
         size="md"
       >
         <form onSubmit={handleSave} className="space-y-4">
+          {actionError && (
+            <div className="p-3 bg-rose-50 border border-rose-200 rounded-lg text-xs text-rose-800">
+              {actionError}
+            </div>
+          )}
           {tab === 'brands' ? (
             <>
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 <div>
-                  <label className="block text-xs font-medium text-slate-700 mb-1">Nombre comercial *</label>
+                  <label className="block text-xs font-medium text-slate-700 mb-1">{tr('Nombre comercial *', 'Brand name *')}</label>
                   <input
                     type="text"
                     required
@@ -365,16 +431,16 @@ export const BrandsManufacturersView: React.FC<BrandsManufacturersViewProps> = (
                   />
                 </div>
                 <div>
-                  <label className="block text-xs font-medium text-slate-700 mb-1">País de origen</label>
+                  <label className="block text-xs font-medium text-slate-700 mb-1">{tr('País de origen', 'Country of origin')}</label>
                   <ConsistentSelect
                     value={brandForm.country}
                     onChange={(val) => setBrandForm({ ...brandForm, country: val })}
-                    options={COUNTRIES}
-                    placeholder="Selecciona país..."
+                    options={localizedCountries}
+                    placeholder={tr('Selecciona país...', 'Select country...')}
                   />
                 </div>
                 <div>
-                  <label className="block text-xs font-medium text-slate-700 mb-1">Página web</label>
+                  <label className="block text-xs font-medium text-slate-700 mb-1">{tr('Página web', 'Website')}</label>
                   <input
                     type="text"
                     value={brandForm.website}
@@ -383,7 +449,7 @@ export const BrandsManufacturersView: React.FC<BrandsManufacturersViewProps> = (
                   />
                 </div>
                 <div>
-                  <label className="block text-xs font-medium text-slate-700 mb-1">Email de contacto</label>
+                  <label className="block text-xs font-medium text-slate-700 mb-1">{tr('Email de contacto', 'Contact email')}</label>
                   <input
                     type="email"
                     value={brandForm.contactEmail}
@@ -392,7 +458,7 @@ export const BrandsManufacturersView: React.FC<BrandsManufacturersViewProps> = (
                   />
                 </div>
                 <div className="sm:col-span-2">
-                  <label className="block text-xs font-medium text-slate-700 mb-1">Teléfono</label>
+                  <label className="block text-xs font-medium text-slate-700 mb-1">{tr('Teléfono', 'Phone')}</label>
                   <input
                     type="text"
                     value={brandForm.contactPhone}
@@ -402,17 +468,17 @@ export const BrandsManufacturersView: React.FC<BrandsManufacturersViewProps> = (
                 </div>
                 <div className="sm:col-span-2">
                   <ImageField
-                    label="Logotipo de marca"
+                    label={tr('Logotipo de marca', 'Brand logo')}
                     value={brandForm.logoUrl}
                     onChange={(next) => setBrandForm({ ...brandForm, logoUrl: next })}
                     aspectClass="w-16 h-16"
                     uploadOptions={{ maxDimension: 480, maxDataUrlLength: 95000, preserveTransparency: true }}
-                    helperText="Sube el logotipo desde tu equipo (PNG, JPG, WebP o SVG) o pega una URL."
+                    helperText={tr('Sube el logotipo desde tu equipo (PNG, JPG, WebP o SVG) o pega una URL.', 'Upload logo from your device (PNG, JPG, WebP, or SVG) or paste a URL.')}
                   />
                 </div>
               </div>
               <div>
-                <label className="block text-xs font-medium text-slate-700 mb-1">Descripción</label>
+                <label className="block text-xs font-medium text-slate-700 mb-1">{tr('Descripción', 'Description')}</label>
                 <textarea
                   rows={3}
                   value={brandForm.description}
@@ -425,7 +491,7 @@ export const BrandsManufacturersView: React.FC<BrandsManufacturersViewProps> = (
             <>
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 <div>
-                  <label className="block text-xs font-medium text-slate-700 mb-1">Nombre fabricante *</label>
+                  <label className="block text-xs font-medium text-slate-700 mb-1">{tr('Nombre fabricante *', 'Manufacturer name *')}</label>
                   <input
                     type="text"
                     required
@@ -435,16 +501,16 @@ export const BrandsManufacturersView: React.FC<BrandsManufacturersViewProps> = (
                   />
                 </div>
                 <div>
-                  <label className="block text-xs font-medium text-slate-700 mb-1">País</label>
+                  <label className="block text-xs font-medium text-slate-700 mb-1">{tr('País', 'Country')}</label>
                   <ConsistentSelect
                     value={mfgForm.country}
                     onChange={(val) => setMfgForm({ ...mfgForm, country: val })}
-                    options={COUNTRIES}
-                    placeholder="Selecciona país..."
+                    options={localizedCountries}
+                    placeholder={tr('Selecciona país...', 'Select country...')}
                   />
                 </div>
                 <div>
-                  <label className="block text-xs font-medium text-slate-700 mb-1">Persona de contacto</label>
+                  <label className="block text-xs font-medium text-slate-700 mb-1">{tr('Persona de contacto', 'Contact person')}</label>
                   <input
                     type="text"
                     value={mfgForm.contactName}
@@ -453,7 +519,7 @@ export const BrandsManufacturersView: React.FC<BrandsManufacturersViewProps> = (
                   />
                 </div>
                 <div>
-                  <label className="block text-xs font-medium text-slate-700 mb-1">Email</label>
+                  <label className="block text-xs font-medium text-slate-700 mb-1">{tr('Email', 'Email')}</label>
                   <input
                     type="email"
                     value={mfgForm.contactEmail}
@@ -462,7 +528,7 @@ export const BrandsManufacturersView: React.FC<BrandsManufacturersViewProps> = (
                   />
                 </div>
                 <div>
-                  <label className="block text-xs font-medium text-slate-700 mb-1">Teléfono</label>
+                  <label className="block text-xs font-medium text-slate-700 mb-1">{tr('Teléfono', 'Phone')}</label>
                   <input
                     type="text"
                     value={mfgForm.contactPhone}
@@ -471,7 +537,7 @@ export const BrandsManufacturersView: React.FC<BrandsManufacturersViewProps> = (
                   />
                 </div>
                 <div>
-                  <label className="block text-xs font-medium text-slate-700 mb-1">Página web</label>
+                  <label className="block text-xs font-medium text-slate-700 mb-1">{tr('Página web', 'Website')}</label>
                   <input
                     type="text"
                     value={mfgForm.website}
@@ -481,7 +547,7 @@ export const BrandsManufacturersView: React.FC<BrandsManufacturersViewProps> = (
                 </div>
               </div>
               <div>
-                <label className="block text-xs font-medium text-slate-700 mb-1">Notas</label>
+                <label className="block text-xs font-medium text-slate-700 mb-1">{tr('Notas', 'Notes')}</label>
                 <textarea
                   rows={3}
                   value={mfgForm.notes}
@@ -497,13 +563,13 @@ export const BrandsManufacturersView: React.FC<BrandsManufacturersViewProps> = (
               onClick={() => setModalOpen(false)}
               className="px-4 py-2 text-sm font-medium text-slate-700 bg-slate-100 rounded-lg hover:bg-slate-200"
             >
-              Cancelar
+              {tr('Cancelar', 'Cancel')}
             </button>
             <button
               type="submit"
               className="px-4 py-2 text-sm font-medium text-white bg-slate-900 rounded-lg hover:bg-slate-800"
             >
-              Guardar
+              {tr('Guardar', 'Save')}
             </button>
           </div>
         </form>

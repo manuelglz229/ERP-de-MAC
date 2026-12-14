@@ -33,7 +33,10 @@ import {
   VARIANT_ATTRIBUTE_NAMES,
   VAT_RATE_OPTIONS,
   WARRANTIES,
+  toLocalizedOptions,
+  translateCatalogOption,
 } from '../../constants/catalogOptions';
+import { useI18n } from '../../i18n/I18nContext';
 import {
   bulkUpdateProducts,
   createRecord,
@@ -90,12 +93,12 @@ interface DraftSupplierLink {
 }
 
 const PRESET_IMAGES = [
-  { label: 'Lámpara Latón', url: '/src/assets/images/prod_lamp_brass_1797176688096.jpg' },
-  { label: 'Butaca Roble & Piel', url: '/src/assets/images/prod_chair_oak_1797176688132.jpg' },
-  { label: 'Monitor Audio Slate', url: '/src/assets/images/prod_audio_speaker_1797176687229.jpg' },
-  { label: 'Set Jarra Gres', url: '/src/assets/images/prod_ceramic_carafe_1797176689912.jpg' },
-  { label: 'Cafetera E61 Inox', url: '/src/assets/images/prod_espresso_steel_1797176688936.jpg' },
-  { label: 'Showroom Editorial', url: '/src/assets/images/hero_catalog_showroom_1797176686912.jpg' },
+  { labelEs: 'Lámpara Latón', labelEn: 'Brass Lamp', url: '/src/assets/images/prod_lamp_brass_1797176688096.jpg' },
+  { labelEs: 'Butaca Roble & Piel', labelEn: 'Oak & Leather Chair', url: '/src/assets/images/prod_chair_oak_1797176688132.jpg' },
+  { labelEs: 'Monitor Audio Slate', labelEn: 'Slate Audio Monitor', url: '/src/assets/images/prod_audio_speaker_1797176687229.jpg' },
+  { labelEs: 'Set Jarra Gres', labelEn: 'Stoneware Carafe Set', url: '/src/assets/images/prod_ceramic_carafe_1797176689912.jpg' },
+  { labelEs: 'Cafetera E61 Inox', labelEn: 'E61 Steel Espresso', url: '/src/assets/images/prod_espresso_steel_1797176688936.jpg' },
+  { labelEs: 'Showroom Editorial', labelEn: 'Editorial Showroom', url: '/src/assets/images/hero_catalog_showroom_1797176686912.jpg' },
 ];
 
 type FormTab =
@@ -173,6 +176,7 @@ export const ProductsView: React.FC<ProductsViewProps> = ({
   onRefresh,
   onNavigate,
 }) => {
+  const { lang, tr } = useI18n();
   const [searchTerm, setSearchTerm] = useState('');
   const [statusFilter, setStatusFilter] = useState<'all' | ProductStatus>('all');
   const [categoryFilter, setCategoryFilter] = useState('all');
@@ -227,6 +231,14 @@ export const ProductsView: React.FC<ProductsViewProps> = ({
 
   const brandMap = useMemo(() => new Map(dataset.brands.map((b) => [b.id, b.name])), [dataset.brands]);
   const catMap = useMemo(() => new Map(dataset.categories.map((c) => [c.id, c])), [dataset.categories]);
+
+  const localizedCountries = useMemo(() => toLocalizedOptions(COUNTRIES, lang), [lang]);
+  const localizedProductTypes = useMemo(() => toLocalizedOptions(PRODUCT_TYPES, lang), [lang]);
+  const localizedUnitsOfMeasure = useMemo(() => toLocalizedOptions(UNITS_OF_MEASURE, lang), [lang]);
+  const localizedSalesUnits = useMemo(() => toLocalizedOptions(SALES_UNITS, lang), [lang]);
+  const localizedWarranties = useMemo(() => toLocalizedOptions(WARRANTIES, lang), [lang]);
+  const localizedCommercialStatuses = useMemo(() => toLocalizedOptions(COMMERCIAL_STATUSES, lang), [lang]);
+  const localizedVariantAttributes = useMemo(() => toLocalizedOptions(VARIANT_ATTRIBUTE_NAMES, lang), [lang]);
 
   const filteredProducts = useMemo(() => {
     const q = searchTerm.trim().toLowerCase();
@@ -328,29 +340,156 @@ export const ProductsView: React.FC<ProductsViewProps> = ({
     setEditorOpen(true);
   };
 
+  const safeStr = (val: unknown, maxLen: number): string =>
+    typeof val === 'string' ? val.trim().slice(0, maxLen) : '';
+
+  const safeNum = (val: unknown, fallback = 0): number => {
+    const n = Number(val);
+    return Number.isFinite(n) ? n : fallback;
+  };
+
+  const buildSanitizedProductPayload = (
+    source: Partial<Product>
+  ): Omit<Product, 'id' | 'ownerId' | 'createdAt' | 'updatedAt'> => {
+    const rawCost = Math.max(0, safeNum(source.costPrice, 0));
+    const rawSale = Math.max(0, safeNum(source.salePrice, 0));
+    const { marginPct, markupPct } = computeMarginAndMarkup(rawCost, rawSale);
+
+    const validAttTypes = new Set(['pdf', 'datasheet', 'manual', 'certificate', 'catalog']);
+
+    return {
+      name: safeStr(source.name, 200),
+      shortDescription: safeStr(source.shortDescription, 500),
+      longDescription: safeStr(source.longDescription, 5000),
+      internalRef: safeStr(source.internalRef, 80),
+      sku: safeStr(source.sku, 80),
+      ean13: safeStr(source.ean13, 20),
+      isTestBarcode: Boolean(source.isTestBarcode),
+      sourcingType: source.sourcingType === 'purchased' ? 'purchased' : 'own',
+      brandId: safeStr(source.brandId, 128),
+      manufacturerId: safeStr(source.manufacturerId, 128),
+      model: safeStr(source.model, 120),
+      productType: safeStr(source.productType, 100),
+      status: (['active', 'inactive', 'discontinued', 'archived'].includes(String(source.status || ''))
+        ? source.status
+        : 'active') as ProductStatus,
+      categoryId: safeStr(source.categoryId, 128),
+      subcategoryId: safeStr(source.subcategoryId, 128),
+      familyId: safeStr(source.familyId, 128),
+      subfamilyId: safeStr(source.subfamilyId, 128),
+      lineId: safeStr(source.lineId, 128),
+      material: safeStr(source.material, 200),
+      composition: safeStr(source.composition, 400),
+      color: safeStr(source.color, 80),
+      size: safeStr(source.size, 80),
+      weight: safeStr(source.weight, 64),
+      dimensions: safeStr(source.dimensions, 120),
+      unitOfMeasure: safeStr(source.unitOfMeasure, 32),
+      technicalFeatures: safeStr(source.technicalFeatures, 3000),
+      specifications: Array.isArray(source.specifications)
+        ? source.specifications.slice(0, 40).map((s) => ({
+            key: safeStr(s?.key, 120),
+            value: safeStr(s?.value, 300),
+          }))
+        : [],
+      originCountry: safeStr(source.originCountry, 100),
+      manufacturingCountry: safeStr(source.manufacturingCountry, 100),
+      warranty: safeStr(source.warranty, 160),
+      notes: safeStr(source.notes, 2000),
+      costPrice: rawCost,
+      salePrice: rawSale,
+      vatRate: Math.max(0, Math.min(100, safeNum(source.vatRate, 21))),
+      marginPct: Number.isFinite(marginPct) ? marginPct : 0,
+      markupPct: Number.isFinite(markupPct) ? markupPct : 0,
+      discountPct: Math.max(0, Math.min(100, safeNum(source.discountPct, 0))),
+      currency: safeStr(source.currency, 8) || 'EUR',
+      salesUnit: safeStr(source.salesUnit, 48),
+      volumePrices: Array.isArray(source.volumePrices)
+        ? source.volumePrices.slice(0, 10).map((tier) => ({
+            minQty: Math.max(1, safeNum(tier?.minQty, 1)),
+            price: Math.max(0, safeNum(tier?.price, 0)),
+          }))
+        : [],
+      commercialStatus: safeStr(source.commercialStatus, 64),
+      mainImageUrl: safeStr(source.mainImageUrl, 250000),
+      galleryUrls: Array.isArray(source.galleryUrls)
+        ? source.galleryUrls
+            .filter((u): u is string => typeof u === 'string')
+            .map((u) => u.trim().slice(0, 120000))
+            .filter(Boolean)
+            .slice(0, 10)
+        : [],
+      attachments: Array.isArray(source.attachments)
+        ? source.attachments.slice(0, 15).map((att) => ({
+            id: safeStr(att?.id, 64) || `att_${Date.now()}`,
+            name: safeStr(att?.name, 160) || tr('Documento', 'Document'),
+            type: (validAttTypes.has(String(att?.type || ''))
+              ? att!.type
+              : 'datasheet') as ProductAttachment['type'],
+            url: typeof att?.url === 'string' ? att.url.trim().slice(0, 450000) : '',
+          }))
+        : [],
+      variants: Array.isArray(source.variants)
+        ? source.variants.slice(0, 30).map((v) => {
+            const cleanAttrs: Record<string, string> = {};
+            if (v?.attributes && typeof v.attributes === 'object') {
+              Object.entries(v.attributes).forEach(([k, val]) => {
+                if (typeof val === 'string' && k.trim()) {
+                  cleanAttrs[k.trim().slice(0, 64)] = val.trim().slice(0, 120);
+                }
+              });
+            }
+            return {
+              id: safeStr(v?.id, 64) || `var_${Date.now()}`,
+              sku: safeStr(v?.sku, 80),
+              ean13: safeStr(v?.ean13, 20),
+              isTestBarcode: Boolean(v?.isTestBarcode),
+              attributes: cleanAttrs,
+              price: Math.max(0, safeNum(v?.price, 0)),
+              imageUrl: safeStr(v?.imageUrl, 120000),
+              active: Boolean(v?.active),
+            };
+          })
+        : [],
+      updatedByEmail: safeStr(userEmail, 160) || 'usuario@cataloglab.app',
+    };
+  };
+
   const formatActionError = (err: unknown): string => {
     const raw = err instanceof Error ? err.message : String(err);
     try {
       const parsed = JSON.parse(raw) as { error?: string; path?: string; operationType?: string };
       if (parsed?.error) {
         if (parsed.error.toLowerCase().includes('permission') || parsed.error.toLowerCase().includes('insufficient')) {
-          return `Permisos insuficientes en Firestore (${parsed.operationType || 'escritura'} en ${parsed.path || 'productos'}). Verifica que tu sesión de Google esté activa y vuelve a intentarlo.`;
+          return tr(
+            `Permisos insuficientes en Firestore (${parsed.operationType || 'escritura'} en ${parsed.path || 'productos'}). Verifica que tu sesión de Google esté activa y vuelve a intentarlo.`,
+            `Insufficient Firestore permissions (${parsed.operationType || 'write'} on ${parsed.path || 'products'}). Verify your Google session is active and try again.`
+          );
         }
         if (parsed.error.toLowerCase().includes('quota')) {
-          return 'Se ha alcanzado la cuota diaria de escritura en Firestore. Inténtalo de nuevo más tarde.';
+          return tr(
+            'Se ha alcanzado la cuota diaria de escritura en Firestore. Inténtalo de nuevo más tarde.',
+            'Daily Firestore write quota has been reached. Please try again later.'
+          );
         }
-        return `Error al guardar en base de datos: ${parsed.error}`;
+        return `${tr('Error al guardar en base de datos:', 'Database save error:')} ${parsed.error}`;
       }
     } catch {
       // Plain error message
     }
     if (raw.toLowerCase().includes('permission') || raw.toLowerCase().includes('insufficient')) {
-      return 'Permisos insuficientes en Firestore. Cierra sesión y vuelve a entrar con Google para renovar tu token.';
+      return tr(
+        'Permisos insuficientes en Firestore. Cierra sesión y vuelve a entrar con Google para renovar tu token.',
+        'Insufficient Firestore permissions. Sign out and sign in with Google again to refresh your token.'
+      );
     }
     if (raw.toLowerCase().includes('maximum') || raw.toLowerCase().includes('too large') || raw.toLowerCase().includes('1048576')) {
-      return 'La ficha supera el límite máximo de 1 MB por documento (demasiadas fotos o adjuntos). Reduce el peso de las imágenes.';
+      return tr(
+        'La ficha supera el límite máximo de 1 MB por documento (demasiadas fotos o adjuntos). Reduce el peso de las imágenes.',
+        'The product sheet exceeds the 1 MB Firestore document limit (too many photos or attachments). Reduce image file sizes.'
+      );
     }
-    return raw || 'No se pudo guardar la ficha del producto.';
+    return raw || tr('No se pudo guardar la ficha del producto.', 'Could not save product sheet.');
   };
 
   const handleDuplicate = async (p: Product) => {
@@ -368,23 +507,34 @@ export const ProductsView: React.FC<ProductsViewProps> = ({
         categoryNum: getTaxonomyNumericCode(p.categoryId, ['category']),
         sequenceOrder: seq,
       }).code;
-      const copyPayload = {
+      const copyPayload = buildSanitizedProductPayload({
         ...emptyProduct(p.currency, p.vatRate),
         ...p,
-        name: `${p.name} (Copia)`.slice(0, 200),
-        sku: dupSku.slice(0, 80),
+        name: `${p.name} (${tr('Copia', 'Copy')})`,
+        sku: dupSku,
         internalRef: generateInternalRef(seq),
         ean13: dupEan,
         isTestBarcode: false,
-        sourcingType: (p.sourcingType === 'purchased' ? 'purchased' : 'own') as ProductSourcingType,
-        updatedByEmail: userEmail,
-      };
-      delete (copyPayload as Partial<Product>).id;
-      delete (copyPayload as Partial<Product>).ownerId;
-      delete (copyPayload as Partial<Product>).createdAt;
-      delete (copyPayload as Partial<Product>).updatedAt;
+      });
 
-      await createRecord('products', 'prd', copyPayload, copyPayload.name, `Producto duplicado desde ${p.name}`);
+      const approxBytes = new Blob([JSON.stringify(copyPayload)]).size;
+      if (approxBytes > 920000) {
+        setListError(
+          tr(
+            `La copia pesa ${(approxBytes / 1024).toFixed(0)} KB y supera el límite seguro de Firestore (920 KB).`,
+            `Duplicate weighs ${(approxBytes / 1024).toFixed(0)} KB and exceeds the safe Firestore limit (920 KB).`
+          )
+        );
+        return;
+      }
+
+      await createRecord(
+        'products',
+        'prd',
+        copyPayload,
+        copyPayload.name,
+        `${tr('Producto duplicado desde', 'Product duplicated from')} ${p.name}`
+      );
       await onRefresh();
     } catch (err) {
       setListError(formatActionError(err));
@@ -397,9 +547,9 @@ export const ProductsView: React.FC<ProductsViewProps> = ({
       await updateRecord(
         'products',
         p.id,
-        { status, updatedByEmail: userEmail },
+        { status, updatedByEmail: safeStr(userEmail, 160) || 'usuario@cataloglab.app' },
         p.name,
-        `Estado cambiado a ${status}`,
+        `${tr('Estado cambiado a', 'Status changed to')} ${status}`,
         status === 'archived' ? 'archive' : 'update'
       );
       await onRefresh();
@@ -492,12 +642,12 @@ export const ProductsView: React.FC<ProductsViewProps> = ({
     if (list2.length > 0 && attrName2.trim()) {
       list1.forEach((v1) => {
         list2.forEach((v2) => {
-          combinations.push({ [attrName1.trim() || 'Atributo 1']: v1, [attrName2.trim()]: v2 });
+          combinations.push({ [attrName1.trim() || tr('Atributo 1', 'Attribute 1')]: v1, [attrName2.trim()]: v2 });
         });
       });
     } else {
       list1.forEach((v1) => {
-        combinations.push({ [attrName1.trim() || 'Atributo']: v1 });
+        combinations.push({ [attrName1.trim() || tr('Atributo', 'Attribute')]: v1 });
       });
     }
 
@@ -544,13 +694,18 @@ export const ProductsView: React.FC<ProductsViewProps> = ({
       if (nextMissing) {
         goToStep(nextMissing);
       }
-      setFormError('Recorre todos los pasos de la ficha antes de guardar el nuevo producto.');
+      setFormError(
+        tr(
+          'Recorre todos los pasos de la ficha antes de guardar el nuevo producto.',
+          'Review every step of the sheet before saving the new product.'
+        )
+      );
       return;
     }
 
     if (!form.name.trim()) {
       goToStep('identification');
-      setFormError('El nombre comercial es obligatorio.');
+      setFormError(tr('El nombre comercial es obligatorio.', 'Product name is required.'));
       return;
     }
 
@@ -560,7 +715,12 @@ export const ProductsView: React.FC<ProductsViewProps> = ({
         (p) => p.id !== editingProduct?.id && (p.sku || '').trim().toLowerCase() === form.sku!.trim().toLowerCase()
       );
       if (dupSku) {
-        setFormError(`El SKU "${form.sku}" ya pertenece al producto "${dupSku.name}".`);
+        setFormError(
+          tr(
+            `El SKU "${form.sku}" ya pertenece al producto "${dupSku.name}".`,
+            `SKU "${form.sku}" already belongs to "${dupSku.name}".`
+          )
+        );
         return;
       }
     }
@@ -571,114 +731,32 @@ export const ProductsView: React.FC<ProductsViewProps> = ({
           (p.internalRef || '').trim().toLowerCase() === form.internalRef!.trim().toLowerCase()
       );
       if (dupRef) {
-        setFormError(`La referencia interna "${form.internalRef}" ya está en uso.`);
+        setFormError(
+          tr(
+            `La referencia interna "${form.internalRef}" ya está en uso.`,
+            `Internal reference "${form.internalRef}" is already in use.`
+          )
+        );
         return;
       }
     }
     if (form.ean13?.trim()) {
       const check = validateEan13(form.ean13);
       if (!check.valid) {
-        setFormError(check.reason || 'Código EAN-13 inválido.');
+        setFormError(check.reason || tr('Código EAN-13 inválido.', 'Invalid EAN-13 barcode.'));
         return;
       }
     }
 
-    const safeStr = (val: unknown, maxLen: number): string =>
-      typeof val === 'string' ? val.trim().slice(0, maxLen) : '';
-    const safeNum = (val: unknown, fallback = 0): number => {
-      const n = Number(val);
-      return Number.isFinite(n) ? n : fallback;
-    };
-
-    const rawCost = Math.max(0, safeNum(form.costPrice, 0));
-    const rawSale = Math.max(0, safeNum(form.salePrice, 0));
-    const { marginPct, markupPct } = computeMarginAndMarkup(rawCost, rawSale);
-
-    const payload: Omit<Product, 'id' | 'ownerId' | 'createdAt' | 'updatedAt'> = {
-      name: safeStr(form.name, 200),
-      shortDescription: safeStr(form.shortDescription, 500),
-      longDescription: safeStr(form.longDescription, 5000),
-      internalRef: safeStr(form.internalRef, 80),
-      sku: safeStr(form.sku, 80),
-      ean13: safeStr(form.ean13, 20),
-      isTestBarcode: Boolean(form.isTestBarcode),
-      sourcingType: form.sourcingType === 'purchased' ? 'purchased' : 'own',
-      brandId: safeStr(form.brandId, 128),
-      manufacturerId: safeStr(form.manufacturerId, 128),
-      model: safeStr(form.model, 120),
-      productType: safeStr(form.productType, 100),
-      status: (['active', 'inactive', 'discontinued', 'archived'].includes(form.status)
-        ? form.status
-        : 'active') as ProductStatus,
-      categoryId: safeStr(form.categoryId, 128),
-      subcategoryId: safeStr(form.subcategoryId, 128),
-      familyId: safeStr(form.familyId, 128),
-      subfamilyId: safeStr(form.subfamilyId, 128),
-      lineId: safeStr(form.lineId, 128),
-      material: safeStr(form.material, 200),
-      composition: safeStr(form.composition, 400),
-      color: safeStr(form.color, 80),
-      size: safeStr(form.size, 80),
-      weight: safeStr(form.weight, 64),
-      dimensions: safeStr(form.dimensions, 120),
-      unitOfMeasure: safeStr(form.unitOfMeasure, 32),
-      technicalFeatures: safeStr(form.technicalFeatures, 3000),
-      specifications: Array.isArray(form.specifications)
-        ? form.specifications.slice(0, 40).map((s) => ({
-            key: safeStr(s?.key, 120),
-            value: safeStr(s?.value, 300),
-          }))
-        : [],
-      originCountry: safeStr(form.originCountry, 100),
-      manufacturingCountry: safeStr(form.manufacturingCountry, 100),
-      warranty: safeStr(form.warranty, 160),
-      notes: safeStr(form.notes, 2000),
-      costPrice: rawCost,
-      salePrice: rawSale,
-      vatRate: Math.max(0, Math.min(100, safeNum(form.vatRate, 21))),
-      marginPct: Number.isFinite(marginPct) ? marginPct : 0,
-      markupPct: Number.isFinite(markupPct) ? markupPct : 0,
-      discountPct: Math.max(0, Math.min(100, safeNum(form.discountPct, 0))),
-      currency: safeStr(form.currency, 8) || 'EUR',
-      salesUnit: safeStr(form.salesUnit, 48),
-      volumePrices: Array.isArray(form.volumePrices)
-        ? form.volumePrices.slice(0, 10).map((tier) => ({
-            minQty: Math.max(1, safeNum(tier?.minQty, 1)),
-            price: Math.max(0, safeNum(tier?.price, 0)),
-          }))
-        : [],
-      commercialStatus: safeStr(form.commercialStatus, 64),
-      mainImageUrl: safeStr(form.mainImageUrl, 250000),
-      galleryUrls: Array.isArray(form.galleryUrls)
-        ? form.galleryUrls.filter((u): u is string => typeof u === 'string').slice(0, 10)
-        : [],
-      attachments: Array.isArray(form.attachments)
-        ? form.attachments.slice(0, 15).map((att) => ({
-            id: safeStr(att?.id, 64) || `att_${Date.now()}`,
-            name: safeStr(att?.name, 160) || 'Documento',
-            type: att?.type || 'datasheet',
-            url: typeof att?.url === 'string' ? att.url : '',
-          }))
-        : [],
-      variants: Array.isArray(form.variants)
-        ? form.variants.slice(0, 30).map((v) => ({
-            id: safeStr(v?.id, 64) || `var_${Date.now()}`,
-            sku: safeStr(v?.sku, 80),
-            ean13: safeStr(v?.ean13, 20),
-            isTestBarcode: Boolean(v?.isTestBarcode),
-            attributes: v?.attributes && typeof v.attributes === 'object' ? v.attributes : {},
-            price: Math.max(0, safeNum(v?.price, 0)),
-            imageUrl: safeStr(v?.imageUrl, 120000),
-            active: Boolean(v?.active),
-          }))
-        : [],
-      updatedByEmail: safeStr(userEmail, 160) || 'usuario@cataloglab.app',
-    };
+    const payload = buildSanitizedProductPayload(form);
 
     const approxBytes = new Blob([JSON.stringify(payload)]).size;
     if (approxBytes > 920000) {
       setFormError(
-        `La ficha pesa ${(approxBytes / 1024).toFixed(0)} KB y supera el límite seguro de Firestore (920 KB). Reduce imágenes de galería o adjuntos PDF.`
+        tr(
+          `La ficha pesa ${(approxBytes / 1024).toFixed(0)} KB y supera el límite seguro de Firestore (920 KB). Reduce imágenes de galería o adjuntos PDF.`,
+          `Product sheet is ${(approxBytes / 1024).toFixed(0)} KB and exceeds the safe Firestore limit (920 KB). Reduce gallery photos or PDF attachments.`
+        )
       );
       return;
     }
@@ -686,13 +764,32 @@ export const ProductsView: React.FC<ProductsViewProps> = ({
     setSaving(true);
     try {
       if (editingProduct) {
-        await updateRecord('products', editingProduct.id, payload, payload.name, `Ficha de producto actualizada (${payload.sku || 'sin SKU'})`);
+        await updateRecord(
+          'products',
+          editingProduct.id,
+          payload,
+          payload.name,
+          tr(
+            `Ficha de producto actualizada (${payload.sku || 'sin SKU'})`,
+            `Updated product sheet (${payload.sku || 'no SKU'})`
+          )
+        );
       } else {
-        const created = await createRecord('products', 'prd', payload, payload.name, `Nuevo producto creado (${payload.sku || 'sin SKU'})`);
+        const created = await createRecord(
+          'products',
+          'prd',
+          payload,
+          payload.name,
+          tr(
+            `Nuevo producto creado (${payload.sku || 'sin SKU'})`,
+            `Created new product (${payload.sku || 'no SKU'})`
+          )
+        );
         if (draftSupplierLinks.length > 0) {
           const today = new Date().toISOString().slice(0, 10);
           for (const link of draftSupplierLinks) {
             const sup = dataset.suppliers.find((s) => s.id === link.supplierId);
+            const cleanPrice = Math.max(0, safeNum(link.purchasePrice, 0));
             await createRecord(
               'productSuppliers',
               'ps',
@@ -701,15 +798,21 @@ export const ProductsView: React.FC<ProductsViewProps> = ({
                 supplierId: link.supplierId,
                 isPrimary: link.isPrimary,
                 supplierRef: safeStr(link.supplierRef, 80),
-                purchasePrice: Math.max(0, safeNum(link.purchasePrice, 0)),
-                discountPct: Math.max(0, safeNum(link.discountPct, 0)),
+                purchasePrice: cleanPrice,
+                discountPct: Math.max(0, Math.min(100, safeNum(link.discountPct, 0))),
                 minOrderQty: 1,
                 deliveryDays: Math.max(0, safeNum(link.deliveryDays, 7)),
                 priceUpdatedAt: today,
-                priceHistory: [{ date: today, price: Math.max(0, safeNum(link.purchasePrice, 0)), note: 'Alta desde ficha de producto' }],
+                priceHistory: [
+                  {
+                    date: today,
+                    price: cleanPrice,
+                    note: tr('Alta desde ficha de producto', 'Added from product sheet'),
+                  },
+                ],
               },
               `${payload.name} - ${sup?.tradeName || link.supplierId}`,
-              `Proveedor vinculado al crear ${payload.name}`
+              `${tr('Proveedor vinculado al crear', 'Linked supplier while creating')} ${payload.name}`
             );
           }
         }
@@ -724,34 +827,50 @@ export const ProductsView: React.FC<ProductsViewProps> = ({
   };
 
   // Inline relational quick-create handlers inside Product Editor
-  const handleQuickCreateBrand = async (name: string): Promise<string | null> => {
-    const created = await createRecord(
-      'brands',
-      'brd',
-      { name, country: form.originCountry || 'España' },
-      name,
-      `Marca creada desde ficha de producto: ${name}`
-    );
-    await onRefresh();
-    return created.id;
+  const handleQuickCreateBrand = async (rawName: string): Promise<string | null> => {
+    const name = safeStr(rawName, 160);
+    if (!name) return null;
+    try {
+      const created = await createRecord(
+        'brands',
+        'brd',
+        { name, country: safeStr(form.originCountry, 100) || 'España' },
+        name,
+        `${tr('Marca creada desde ficha de producto:', 'Brand created from product sheet:')} ${name}`
+      );
+      await onRefresh();
+      return created.id;
+    } catch (err) {
+      setFormError(formatActionError(err));
+      return null;
+    }
   };
 
-  const handleQuickCreateManufacturer = async (name: string): Promise<string | null> => {
-    const created = await createRecord(
-      'manufacturers',
-      'mfg',
-      { name, country: form.manufacturingCountry || 'España' },
-      name,
-      `Fabricante creado desde ficha de producto: ${name}`
-    );
-    await onRefresh();
-    return created.id;
+  const handleQuickCreateManufacturer = async (rawName: string): Promise<string | null> => {
+    const name = safeStr(rawName, 160);
+    if (!name) return null;
+    try {
+      const created = await createRecord(
+        'manufacturers',
+        'mfg',
+        { name, country: safeStr(form.manufacturingCountry, 100) || 'España' },
+        name,
+        `${tr('Fabricante creado desde ficha de producto:', 'Manufacturer created from product sheet:')} ${name}`
+      );
+      await onRefresh();
+      return created.id;
+    } catch (err) {
+      setFormError(formatActionError(err));
+      return null;
+    }
   };
 
   const handleQuickCreateCategoryNode = async (
-    name: string,
+    rawName: string,
     nodeType: CategoryNodeType
   ): Promise<string | null> => {
+    const name = safeStr(rawName, 160);
+    if (!name) return null;
     let parentId = '';
     if (nodeType === 'subcategory') parentId = form.categoryId || '';
     else if (nodeType === 'family') parentId = form.subcategoryId || form.categoryId || '';
@@ -762,48 +881,60 @@ export const ProductsView: React.FC<ProductsViewProps> = ({
       .toUpperCase()
       .replace(/[^A-Z0-9]/g, '')
       .slice(0, 3);
-    const created = await createRecord(
-      'categories',
-      'cat',
-      {
+    try {
+      const created = await createRecord(
+        'categories',
+        'cat',
+        {
+          name,
+          nodeType,
+          ...(parentId ? { parentId } : {}),
+          ...(code ? { code } : {}),
+          sortOrder: dataset.categories.length + 1,
+        },
         name,
-        nodeType,
-        ...(parentId ? { parentId } : {}),
-        ...(code ? { code } : {}),
-        sortOrder: dataset.categories.length + 1,
-      },
-      name,
-      `Nodo (${nodeType}) creado desde producto: ${name}`
-    );
-    await onRefresh();
-    return created.id;
+        `${tr('Nodo', 'Node')} (${nodeType}) ${tr('creado desde producto:', 'created from product:')} ${name}`
+      );
+      await onRefresh();
+      return created.id;
+    } catch (err) {
+      setFormError(formatActionError(err));
+      return null;
+    }
   };
 
-  const handleQuickCreateSupplier = async (tradeName: string): Promise<string | null> => {
-    const created = await createRecord(
-      'suppliers',
-      'sup',
-      {
+  const handleQuickCreateSupplier = async (rawTradeName: string): Promise<string | null> => {
+    const tradeName = safeStr(rawTradeName, 180);
+    if (!tradeName) return null;
+    try {
+      const created = await createRecord(
+        'suppliers',
+        'sup',
+        {
+          tradeName,
+          supplierType: 'wholesaler',
+          status: 'active',
+          country: 'España',
+          purchaseCurrency: safeStr(form.currency, 8) || 'EUR',
+          paymentTerms: '30 días',
+          deliveryDays: 7,
+        },
         tradeName,
-        supplierType: 'wholesaler',
-        status: 'active',
-        country: 'España',
-        purchaseCurrency: form.currency || 'EUR',
-        paymentTerms: '30 días',
-        deliveryDays: 7,
-      },
-      tradeName,
-      `Proveedor creado desde ficha de producto: ${tradeName}`
-    );
-    await onRefresh();
-    return created.id;
+        `${tr('Proveedor creado desde ficha de producto:', 'Supplier created from product sheet:')} ${tradeName}`
+      );
+      await onRefresh();
+      return created.id;
+    } catch (err) {
+      setFormError(formatActionError(err));
+      return null;
+    }
   };
 
   const handleAddInlineSupplierLink = async () => {
     if (!inlineSupForm.supplierId) return;
-    const price = Number(inlineSupForm.purchasePrice) || 0;
-    const discount = Number(inlineSupForm.discountPct) || 0;
-    const delivery = Number(inlineSupForm.deliveryDays) || 0;
+    const price = Math.max(0, safeNum(inlineSupForm.purchasePrice, 0));
+    const discount = Math.max(0, Math.min(100, safeNum(inlineSupForm.discountPct, 0)));
+    const delivery = Math.max(0, safeNum(inlineSupForm.deliveryDays, 0));
 
     if (!editingProduct) {
       setDraftSupplierLinks((prev) => [
@@ -811,7 +942,7 @@ export const ProductsView: React.FC<ProductsViewProps> = ({
         {
           tempId: `tmp_${Date.now().toString(36)}`,
           supplierId: inlineSupForm.supplierId,
-          supplierRef: inlineSupForm.supplierRef.trim(),
+          supplierRef: safeStr(inlineSupForm.supplierRef, 80),
           purchasePrice: price,
           discountPct: discount,
           deliveryDays: delivery,
@@ -844,16 +975,22 @@ export const ProductsView: React.FC<ProductsViewProps> = ({
           productId: editingProduct.id,
           supplierId: inlineSupForm.supplierId,
           isPrimary: inlineSupForm.isPrimary,
-          supplierRef: inlineSupForm.supplierRef.trim(),
+          supplierRef: safeStr(inlineSupForm.supplierRef, 80),
           purchasePrice: price,
           discountPct: discount,
           minOrderQty: 1,
           deliveryDays: delivery,
           priceUpdatedAt: today,
-          priceHistory: [{ date: today, price, note: 'Vinculado desde ficha de producto' }],
+          priceHistory: [
+            {
+              date: today,
+              price,
+              note: tr('Vinculado desde ficha de producto', 'Linked from product sheet'),
+            },
+          ],
         },
         `${form.name || editingProduct.name} - ${sup?.tradeName || inlineSupForm.supplierId}`,
-        `Proveedor vinculado desde ficha de producto`
+        tr('Proveedor vinculado desde ficha de producto', 'Supplier linked from product sheet')
       );
       if (price > 0 && (Number(form.costPrice) || 0) === 0) {
         const net = Number((price * (1 - discount / 100)).toFixed(2));
@@ -887,7 +1024,7 @@ export const ProductsView: React.FC<ProductsViewProps> = ({
             ids.map((id) => {
               const p = dataset.products.find((prod) => prod.id === id);
               if (!p) return Promise.resolve();
-              const newPrice = Number((p.salePrice * (1 + pct / 100)).toFixed(2));
+              const newPrice = Math.max(0, Number((p.salePrice * (1 + pct / 100)).toFixed(2)));
               const { marginPct, markupPct } = computeMarginAndMarkup(p.costPrice || 0, newPrice);
               return updateRecord(
                 'products',
@@ -898,10 +1035,10 @@ export const ProductsView: React.FC<ProductsViewProps> = ({
                   markupPct,
                   ...(bulkStatus ? { status: bulkStatus } : {}),
                   ...(bulkCategory ? { categoryId: bulkCategory } : {}),
-                  updatedByEmail: userEmail,
+                  updatedByEmail: safeStr(userEmail, 160) || 'usuario@cataloglab.app',
                 },
                 p.name,
-                `Actualización masiva de precio (${pct > 0 ? '+' : ''}${pct}%)`,
+                `${tr('Actualización masiva de precio', 'Bulk price update')} (${pct > 0 ? '+' : ''}${pct}%)`,
                 'bulk_update'
               );
             })
@@ -912,7 +1049,11 @@ export const ProductsView: React.FC<ProductsViewProps> = ({
         if (bulkStatus) patch.status = bulkStatus;
         if (bulkCategory) patch.categoryId = bulkCategory;
         if (Object.keys(patch).length > 0) {
-          await bulkUpdateProducts(ids, patch, `Actualización masiva sobre ${ids.length} productos`);
+          await bulkUpdateProducts(
+            ids,
+            patch,
+            tr(`Actualización masiva sobre ${ids.length} productos`, `Bulk update across ${ids.length} products`)
+          );
         }
       }
 
@@ -933,11 +1074,11 @@ export const ProductsView: React.FC<ProductsViewProps> = ({
     try {
       await saveWorkspaceConfig(
         {
-          companyName: dataset.workspace?.companyName || 'Mi Empresa Comercial',
+          companyName: dataset.workspace?.companyName || tr('Mi Empresa Comercial', 'My Company'),
           defaultCurrency: dataset.workspace?.defaultCurrency || 'EUR',
           defaultVat: dataset.workspace?.defaultVat ?? 21,
-          skuPrefix: skuPrefix.trim().toUpperCase(),
-          skuPattern: skuPattern.trim(),
+          skuPrefix: skuPrefix.trim().toUpperCase().slice(0, 32),
+          skuPattern: skuPattern.trim().slice(0, 64),
         },
         Boolean(dataset.workspace)
       );
@@ -963,30 +1104,35 @@ export const ProductsView: React.FC<ProductsViewProps> = ({
       {/* Header */}
       <div className="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4">
         <div>
-          <h1 className="text-2xl font-bold text-slate-900">Gestión de Productos (PIM)</h1>
+          <h1 className="text-2xl font-bold text-slate-900">
+            {tr('Gestión de Productos (PIM)', 'Product Management (PIM)')}
+          </h1>
           <p className="text-sm text-slate-500 mt-1">
-            Fichas técnicas, variantes, proveedores de compra, precios, márgenes y códigos EAN-13 / SKU
+            {tr(
+              'Fichas técnicas, variantes, proveedores de compra, precios, márgenes y códigos EAN-13 / SKU',
+              'Spec sheets, variants, purchasing suppliers, pricing, margins and EAN-13 / SKU codes'
+            )}
           </p>
         </div>
         <div className="flex items-center gap-2 shrink-0">
           <ActionDropdown
-            label="Herramientas"
+            label={tr('Herramientas', 'Tools')}
             icon={MoreHorizontal}
             groups={[
               {
-                groupLabel: 'Codificación y lectura',
+                groupLabel: tr('Codificación y lectura', 'Coding & scanning'),
                 items: [
                   {
                     id: 'tool-scan',
-                    label: 'Escanear código de barras',
-                    description: 'Buscar por cámara EAN-13 / SKU',
+                    label: tr('Escanear código de barras', 'Scan barcode'),
+                    description: tr('Buscar por cámara EAN-13 / SKU', 'Search by camera EAN-13 / SKU'),
                     icon: Camera,
                     onClick: () => setScannerOpen(true),
                   },
                   {
                     id: 'tool-sku',
-                    label: 'Configurar patrón SKU',
-                    description: 'Plantilla automática de códigos',
+                    label: tr('Configurar patrón SKU', 'Configure SKU pattern'),
+                    description: tr('Plantilla automática de códigos', 'Automatic code template'),
                     icon: Settings2,
                     onClick: () => setSkuConfigOpen(true),
                   },
@@ -995,12 +1141,12 @@ export const ProductsView: React.FC<ProductsViewProps> = ({
               ...(onNavigate
                 ? [
                     {
-                      groupLabel: 'Carga masiva',
+                      groupLabel: tr('Carga masiva', 'Bulk import'),
                       items: [
                         {
                           id: 'tool-import',
-                          label: 'Importar desde Excel / CSV',
-                          description: 'Subir tarifas o listados completos',
+                          label: tr('Importar desde Excel / CSV', 'Import from Excel / CSV'),
+                          description: tr('Subir tarifas o listados completos', 'Upload price lists or full catalogs'),
                           icon: FileSpreadsheet,
                           onClick: () => onNavigate('import_export'),
                         },
@@ -1016,7 +1162,7 @@ export const ProductsView: React.FC<ProductsViewProps> = ({
             className="inline-flex items-center gap-2 px-4 py-2 text-sm font-medium text-white bg-slate-900 hover:bg-slate-800 rounded-lg whitespace-nowrap"
           >
             <Plus className="w-4 h-4" />
-            Nuevo producto
+            {tr('Nuevo producto', 'New product')}
           </button>
         </div>
       </div>
@@ -1025,20 +1171,38 @@ export const ProductsView: React.FC<ProductsViewProps> = ({
         <div className="px-4 py-3 bg-rose-50 border border-rose-200 rounded-xl text-xs text-rose-700 flex items-center justify-between gap-3">
           <span>{listError}</span>
           <button type="button" onClick={() => setListError('')} className="font-semibold hover:underline shrink-0">
-            Cerrar
+            {tr('Cerrar', 'Close')}
           </button>
         </div>
       )}
 
       <ModuleGuideBanner
-        title="Cómo funciona la ficha de producto en un PIM comercial"
-        summary="En una empresa real, el catálogo maestro centraliza una única ficha de verdad para compras, almacén y ventas. Puedes buscar o crear Marcas, Fabricantes, Categorías y Proveedores sin salir de la ficha."
+        title={tr(
+          'Cómo funciona la ficha de producto en un PIM comercial',
+          'How a product sheet works in a commercial PIM'
+        )}
+        summary={tr(
+          'En una empresa real, el catálogo maestro centraliza una única ficha de verdad para compras, almacén y ventas. Puedes buscar o crear Marcas, Fabricantes, Categorías y Proveedores sin salir de la ficha.',
+          'In a real company, the master catalog centralizes a single source of truth for purchasing, warehouse and sales. You can search or create Brands, Manufacturers, Categories and Suppliers directly from the sheet.'
+        )}
         takeaways={[
-          'SKU vs EAN-13: El SKU es tu código interno de empresa; el EAN-13 identifica el producto en tienda o logística externa.',
-          'Margen vs Recargo: El margen mide cuánto ganas sobre la venta; el recargo cuánto sumas sobre el coste de compra.',
-          'Proveedores en ficha: Vincula a quién compras cada referencia para calcular tu coste neto real y evitar rupturas.',
+          tr(
+            'SKU vs EAN-13: El SKU es tu código interno de empresa; el EAN-13 identifica el producto en tienda o logística externa.',
+            'SKU vs EAN-13: SKU is your internal company code; EAN-13 identifies the product in retail stores or external logistics.'
+          ),
+          tr(
+            'Margen vs Recargo: El margen mide cuánto ganas sobre la venta; el recargo cuánto sumas sobre el coste de compra.',
+            'Margin vs Markup: Margin measures profit over sale price; markup measures how much you add over purchase cost.'
+          ),
+          tr(
+            'Proveedores en ficha: Vincula a quién compras cada referencia para calcular tu coste neto real y evitar rupturas.',
+            'Suppliers on sheet: Link who supplies each SKU to calculate true net cost and avoid stockouts.'
+          ),
         ]}
-        workplaceTip="Prueba a escribir una marca nueva o un proveedor nuevo directamente en sus selectores dentro de la ficha para ver cómo se crean al instante."
+        workplaceTip={tr(
+          'Prueba a escribir una marca nueva o un proveedor nuevo directamente en sus selectores dentro de la ficha para ver cómo se crean al instante.',
+          'Try typing a new brand or supplier directly inside the sheet selectors to see how records are created on the fly.'
+        )}
       />
 
       {/* Filters & Bulk Actions Bar */}
@@ -1050,7 +1214,10 @@ export const ProductsView: React.FC<ProductsViewProps> = ({
               type="text"
               value={searchTerm}
               onChange={(e) => setSearchTerm(e.target.value)}
-              placeholder="Buscar por nombre, SKU, referencia, EAN-13 o modelo..."
+              placeholder={tr(
+                'Buscar por nombre, SKU, referencia, EAN-13 o modelo...',
+                'Search by name, SKU, reference, EAN-13 or model...'
+              )}
               className="w-full pl-9 pr-3 py-2 text-sm border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-600"
             />
           </div>
@@ -1059,18 +1226,18 @@ export const ProductsView: React.FC<ProductsViewProps> = ({
             onChange={(e) => setStatusFilter(e.target.value as 'all' | ProductStatus)}
             className="px-3 py-2 text-sm border border-slate-300 rounded-lg"
           >
-            <option value="all">Todos los estados</option>
-            <option value="active">Activos</option>
-            <option value="inactive">Inactivos</option>
-            <option value="discontinued">Descatalogados</option>
-            <option value="archived">Archivados</option>
+            <option value="all">{tr('Todos los estados', 'All statuses')}</option>
+            <option value="active">{tr('Activos', 'Active')}</option>
+            <option value="inactive">{tr('Inactivos', 'Inactive')}</option>
+            <option value="discontinued">{tr('Descatalogados', 'Discontinued')}</option>
+            <option value="archived">{tr('Archivados', 'Archived')}</option>
           </select>
           <select
             value={categoryFilter}
             onChange={(e) => setCategoryFilter(e.target.value)}
             className="px-3 py-2 text-sm border border-slate-300 rounded-lg"
           >
-            <option value="all">Todas las categorías</option>
+            <option value="all">{tr('Todas las categorías', 'All categories')}</option>
             {dataset.categories
               .filter((c) => c.nodeType === 'category')
               .map((c) => (
@@ -1084,7 +1251,7 @@ export const ProductsView: React.FC<ProductsViewProps> = ({
             onChange={(e) => setBrandFilter(e.target.value)}
             className="px-3 py-2 text-sm border border-slate-300 rounded-lg"
           >
-            <option value="all">Todas las marcas</option>
+            <option value="all">{tr('Todas las marcas', 'All brands')}</option>
             {dataset.brands.map((b) => (
               <option key={b.id} value={b.id}>
                 {b.name}
@@ -1095,43 +1262,45 @@ export const ProductsView: React.FC<ProductsViewProps> = ({
 
         <div className="flex flex-wrap items-center justify-between gap-3 pt-2 border-t border-slate-100 text-xs">
           <div className="flex items-center gap-3 text-slate-600">
-            <span className="tabular-nums font-medium">{filteredProducts.length} productos mostrados</span>
+            <span className="tabular-nums font-medium">
+              {filteredProducts.length} {tr('productos mostrados', 'products shown')}
+            </span>
             <select
               value={sortBy}
               onChange={(e) => setSortBy(e.target.value as typeof sortBy)}
               className="px-2 py-1 border border-slate-200 rounded bg-slate-50 text-slate-700"
             >
-              <option value="name">Ordenar: Nombre (A-Z)</option>
-              <option value="sku">Ordenar: SKU</option>
-              <option value="price_asc">Ordenar: Precio menor a mayor</option>
-              <option value="price_desc">Ordenar: Precio mayor a menor</option>
+              <option value="name">{tr('Ordenar: Nombre (A-Z)', 'Sort: Name (A-Z)')}</option>
+              <option value="sku">{tr('Ordenar: SKU', 'Sort: SKU')}</option>
+              <option value="price_asc">{tr('Ordenar: Precio menor a mayor', 'Sort: Price low to high')}</option>
+              <option value="price_desc">{tr('Ordenar: Precio mayor a menor', 'Sort: Price high to low')}</option>
             </select>
           </div>
 
           {selectedIds.size > 0 && (
             <div className="flex items-center gap-2.5">
               <span className="font-medium text-blue-700 tabular-nums">
-                {selectedIds.size} seleccionados
+                {selectedIds.size} {tr('seleccionados', 'selected')}
               </span>
               <ActionDropdown
-                label="Acciones en lote"
+                label={tr('Acciones en lote', 'Bulk actions')}
                 size="sm"
                 variant="primary"
                 groups={[
                   {
-                    groupLabel: 'Operaciones masivas',
+                    groupLabel: tr('Operaciones masivas', 'Bulk operations'),
                     items: [
                       {
                         id: 'bulk-edit',
-                        label: 'Edición simultánea',
-                        description: 'Cambiar estado, categoría o precio %',
+                        label: tr('Edición simultánea', 'Bulk edit'),
+                        description: tr('Cambiar estado, categoría o precio %', 'Change status, category or price %'),
                         icon: CheckSquare,
                         onClick: () => setBulkOpen(true),
                       },
                       {
                         id: 'bulk-labels',
-                        label: `Imprimir etiquetas (${selectedIds.size})`,
-                        description: 'Generar códigos de barras PNG/PDF',
+                        label: `${tr('Imprimir etiquetas', 'Print labels')} (${selectedIds.size})`,
+                        description: tr('Generar códigos de barras PNG/PDF', 'Generate PNG/PDF barcode labels'),
                         icon: Printer,
                         onClick: () => setLabelsOpen(true),
                       },
@@ -1150,7 +1319,10 @@ export const ProductsView: React.FC<ProductsViewProps> = ({
           <div className="p-12 text-center space-y-3">
             <Package className="w-8 h-8 text-slate-300 mx-auto" />
             <p className="text-sm text-slate-500">
-              No se encontraron productos con los filtros aplicados.
+              {tr(
+                'No se encontraron productos con los filtros aplicados.',
+                'No products match the applied filters.'
+              )}
             </p>
             <button
               type="button"
@@ -1158,7 +1330,7 @@ export const ProductsView: React.FC<ProductsViewProps> = ({
               className="inline-flex items-center gap-2 px-4 py-2 text-sm font-medium text-white bg-slate-900 rounded-lg"
             >
               <Plus className="w-4 h-4" />
-              Crear primer producto
+              {tr('Crear primer producto', 'Create first product')}
             </button>
           </div>
         ) : (
@@ -1177,15 +1349,15 @@ export const ProductsView: React.FC<ProductsViewProps> = ({
                       className="rounded border-slate-300"
                     />
                   </th>
-                  <th className="py-3 px-4">Producto</th>
-                  <th className="py-3 px-4">SKU / Ref / EAN</th>
-                  <th className="py-3 px-4">Clasificación</th>
-                  <th className="py-3 px-4">Variantes</th>
-                  <th className="py-3 px-4 text-right">Coste</th>
-                  <th className="py-3 px-4 text-right">Venta</th>
-                  <th className="py-3 px-4 text-right">Margen</th>
-                  <th className="py-3 px-4">Estado</th>
-                  <th className="py-3 px-4 text-right">Acciones</th>
+                  <th className="py-3 px-4">{tr('Producto', 'Product')}</th>
+                  <th className="py-3 px-4">{tr('SKU / Ref / EAN', 'SKU / Ref / EAN')}</th>
+                  <th className="py-3 px-4">{tr('Clasificación', 'Classification')}</th>
+                  <th className="py-3 px-4">{tr('Variantes', 'Variants')}</th>
+                  <th className="py-3 px-4 text-right">{tr('Coste', 'Cost')}</th>
+                  <th className="py-3 px-4 text-right">{tr('Venta', 'Sale')}</th>
+                  <th className="py-3 px-4 text-right">{tr('Margen', 'Margin')}</th>
+                  <th className="py-3 px-4">{tr('Estado', 'Status')}</th>
+                  <th className="py-3 px-4 text-right">{tr('Acciones', 'Actions')}</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100 text-sm">
@@ -1231,7 +1403,7 @@ export const ProductsView: React.FC<ProductsViewProps> = ({
                               {p.name}
                             </button>
                             <p className="text-xs text-slate-500 truncate max-w-[230px]">
-                              {brandName || 'Sin marca'} · {p.model || 'Sin modelo'}
+                              {brandName || tr('Sin marca', 'No brand')} · {p.model || tr('Sin modelo', 'No model')}
                             </p>
                           </div>
                         </div>
@@ -1243,10 +1415,10 @@ export const ProductsView: React.FC<ProductsViewProps> = ({
                         </div>
                       </td>
                       <td className="py-3 px-4 text-xs text-slate-600">
-                        {catName || <span className="text-rose-600">Sin categoría</span>}
+                        {catName || <span className="text-rose-600">{tr('Sin categoría', 'No category')}</span>}
                       </td>
                       <td className="py-3 px-4 text-xs text-slate-600 tabular-nums">
-                        {(p.variants || []).length > 0 ? `${p.variants!.length} var.` : 'Simple'}
+                        {(p.variants || []).length > 0 ? `${p.variants!.length} var.` : tr('Simple', 'Simple')}
                       </td>
                       <td className="py-3 px-4 text-right font-mono text-xs text-slate-600 tabular-nums">
                         {formatCurrency(p.costPrice, p.currency)}
@@ -1268,19 +1440,19 @@ export const ProductsView: React.FC<ProductsViewProps> = ({
                           }
                         >
                           {p.status === 'active'
-                            ? 'Activo'
+                            ? tr('Activo', 'Active')
                             : p.status === 'inactive'
-                              ? 'Inactivo'
+                              ? tr('Inactivo', 'Inactive')
                               : p.status === 'discontinued'
-                                ? 'Descatalogado'
-                                : 'Archivado'}
+                                ? tr('Descatalogado', 'Discontinued')
+                                : tr('Archivado', 'Archived')}
                         </span>
                       </td>
                       <td className="py-3 px-4 text-right">
                         <div className="inline-flex items-center gap-1">
                           <button
                             type="button"
-                            title="Editar ficha"
+                            title={tr('Editar ficha', 'Edit sheet')}
                             onClick={() => openEdit(p)}
                             className="p-1.5 text-slate-500 hover:text-slate-900 rounded hover:bg-slate-100"
                           >
@@ -1288,7 +1460,7 @@ export const ProductsView: React.FC<ProductsViewProps> = ({
                           </button>
                           <button
                             type="button"
-                            title="Duplicar producto"
+                            title={tr('Duplicar producto', 'Duplicate product')}
                             onClick={() => void handleDuplicate(p)}
                             className="p-1.5 text-slate-500 hover:text-slate-900 rounded hover:bg-slate-100"
                           >
@@ -1296,7 +1468,7 @@ export const ProductsView: React.FC<ProductsViewProps> = ({
                           </button>
                           <button
                             type="button"
-                            title={p.status === 'archived' ? 'Reactivar' : 'Archivar'}
+                            title={p.status === 'archived' ? tr('Reactivar', 'Reactivate') : tr('Archivar', 'Archive')}
                             onClick={() => void handleStatusChange(p, p.status === 'archived' ? 'active' : 'archived')}
                             className="p-1.5 text-slate-500 hover:text-amber-700 rounded hover:bg-amber-50"
                           >
@@ -1304,7 +1476,7 @@ export const ProductsView: React.FC<ProductsViewProps> = ({
                           </button>
                           <button
                             type="button"
-                            title="Eliminar"
+                            title={tr('Eliminar', 'Delete')}
                             onClick={async () => {
                               setListError('');
                               try {
@@ -1333,11 +1505,18 @@ export const ProductsView: React.FC<ProductsViewProps> = ({
       <Modal
         open={editorOpen}
         onClose={() => setEditorOpen(false)}
-        title={editingProduct ? `Ficha de producto: ${editingProduct.name}` : 'Alta de nuevo producto'}
+        title={
+          editingProduct
+            ? `${tr('Ficha de producto', 'Product sheet')}: ${editingProduct.name}`
+            : tr('Alta de nuevo producto', 'Create new product')
+        }
         subtitle={
           editingProduct
-            ? `Creado: ${formatDate(editingProduct.createdAt)} · Última actualización: ${formatDate(editingProduct.updatedAt)}`
-            : 'Completa la información identificativa, técnica, comercial y multimedia'
+            ? `${tr('Creado', 'Created')}: ${formatDate(editingProduct.createdAt)} · ${tr('Última actualización', 'Last updated')}: ${formatDate(editingProduct.updatedAt)}`
+            : tr(
+                'Completa la información identificativa, técnica, comercial y multimedia',
+                'Complete identification, technical, commercial and media details'
+              )
         }
         size="full"
         compactHeader
@@ -1349,50 +1528,65 @@ export const ProductsView: React.FC<ProductsViewProps> = ({
               {
                 id: 'identification',
                 num: 1,
-                label: 'Identificación',
-                hint: form.sourcingType === 'purchased' ? 'Comprado a proveedor' : 'Producto propio',
+                label: tr('Identificación', 'Identification'),
+                hint:
+                  form.sourcingType === 'purchased'
+                    ? tr('Comprado a proveedor', 'Purchased from supplier')
+                    : tr('Producto propio', 'Own product'),
               },
               {
                 id: 'descriptions',
                 num: 2,
-                label: 'Descripción comercial',
-                hint: form.shortDescription?.trim() ? 'Completada' : 'Textos del producto',
+                label: tr('Descripción comercial', 'Commercial copy'),
+                hint: form.shortDescription?.trim()
+                  ? tr('Completada', 'Completed')
+                  : tr('Textos del producto', 'Product texts'),
               },
               {
                 id: 'classification',
                 num: 3,
-                label: 'Clasificación jerárquica',
-                hint: form.categoryId ? catMap.get(form.categoryId)?.name || 'Asignada' : 'Categoría a línea',
+                label: tr('Clasificación jerárquica', 'Hierarchy'),
+                hint: form.categoryId
+                  ? catMap.get(form.categoryId)?.name || tr('Asignada', 'Assigned')
+                  : tr('Categoría a línea', 'Category to line'),
               },
               {
                 id: 'technical',
                 num: 4,
-                label: 'Información técnica',
-                hint: form.weight ? `${form.weight} · ${form.unitOfMeasure || 'Ud.'}` : 'Peso, origen y garantía',
+                label: tr('Información técnica', 'Technical specs'),
+                hint: form.weight
+                  ? `${form.weight} · ${translateCatalogOption(form.unitOfMeasure || 'Ud.', lang)}`
+                  : tr('Peso, origen y garantía', 'Weight, origin & warranty'),
               },
               {
                 id: 'commercial',
                 num: 5,
-                label: 'Precios y márgenes',
-                hint: form.salePrice ? formatCurrency(form.salePrice, form.currency) : 'Tarifa e IVA',
+                label: tr('Precios y márgenes', 'Pricing & margins'),
+                hint: form.salePrice ? formatCurrency(form.salePrice, form.currency) : tr('Tarifa e IVA', 'Price & VAT'),
               },
               {
                 id: 'media',
                 num: 6,
-                label: 'Multimedia y docs',
-                hint: form.mainImageUrl ? 'Con imagen' : 'Fotos y PDFs',
+                label: tr('Multimedia y docs', 'Media & docs'),
+                hint: form.mainImageUrl ? tr('Con imagen', 'Has image') : tr('Fotos y PDFs', 'Photos & PDFs'),
               },
               {
                 id: 'variants',
                 num: 7,
-                label: `Variantes (${form.variants?.length || 0})`,
-                hint: (form.variants?.length || 0) > 0 ? 'Con matriz activa' : 'Opcional',
+                label: `${tr('Variantes', 'Variants')} (${form.variants?.length || 0})`,
+                hint:
+                  (form.variants?.length || 0) > 0
+                    ? tr('Con matriz activa', 'Matrix active')
+                    : tr('Opcional', 'Optional'),
               },
               {
                 id: 'barcode',
                 num: 8,
-                label: form.sourcingType === 'purchased' ? 'SKU, Proveedor y EAN-13' : 'SKU, Código y Etiqueta',
-                hint: form.sku?.trim() || 'Cierre de identificación',
+                label:
+                  form.sourcingType === 'purchased'
+                    ? tr('SKU, Proveedor y EAN-13', 'SKU, Supplier & EAN-13')
+                    : tr('SKU, Código y Etiqueta', 'SKU, Code & Label'),
+                hint: form.sku?.trim() || tr('Cierre de identificación', 'Identification closure'),
               },
             ];
             const activeStepIndex = Math.max(0, steps.findIndex((s) => s.id === formTab));
@@ -1408,7 +1602,7 @@ export const ProductsView: React.FC<ProductsViewProps> = ({
                   {/* Left Sidebar Stepper */}
                   <aside className="w-full lg:w-60 shrink-0">
                     <nav
-                      aria-label="Pasos de la ficha de producto"
+                      aria-label={tr('Pasos de la ficha de producto', 'Product sheet steps')}
                       className="bg-slate-50 border border-slate-200 rounded-xl p-1.5 grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-1 gap-1"
                     >
                       {steps.map((step) => {
@@ -1466,13 +1660,21 @@ export const ProductsView: React.FC<ProductsViewProps> = ({
                         <div className="p-3 bg-slate-50 border border-slate-200 rounded-xl space-y-2">
                           <div className="flex flex-wrap items-center justify-between gap-2">
                             <span className="text-xs font-semibold text-slate-900">
-                              Origen del producto
+                              {tr('Origen del producto', 'Product sourcing')}
                               <FieldHint
-                                title="¿Producto propio o comprado a proveedor?"
-                                explanation="Define si fabricas o comercializas bajo marca propia (coste de fabricación y etiqueta interna al final) o si lo compras a un tercero (precio de compra, proveedor y su EAN-13 al final)."
+                                title={tr(
+                                  '¿Producto propio o comprado a proveedor?',
+                                  'Own product or purchased from supplier?'
+                                )}
+                                explanation={tr(
+                                  'Define si fabricas o comercializas bajo marca propia (coste de fabricación y etiqueta interna al final) o si lo compras a un tercero (precio de compra, proveedor y su EAN-13 al final).',
+                                  'Defines whether you manufacture or sell under your own brand (manufacturing cost and internal label at the end) or buy from a third party (purchase cost, supplier and their EAN-13 at the end).'
+                                )}
                               />
                             </span>
-                            <span className="text-[11px] text-slate-500">Adapta costes y el paso final (8)</span>
+                            <span className="text-[11px] text-slate-500">
+                              {tr('Adapta costes y el paso final (8)', 'Adapts costs and final step (8)')}
+                            </span>
                           </div>
                           <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                             <button
@@ -1490,9 +1692,14 @@ export const ProductsView: React.FC<ProductsViewProps> = ({
                                 }`}
                               />
                               <div>
-                                <p className="text-xs font-semibold text-slate-900">Producto propio</p>
+                                <p className="text-xs font-semibold text-slate-900">
+                                  {tr('Producto propio', 'Own product')}
+                                </p>
                                 <p className="text-[11px] text-slate-500">
-                                  Marca o fabricación propia. Coste de fabricación y etiqueta interna.
+                                  {tr(
+                                    'Marca o fabricación propia. Coste de fabricación y etiqueta interna.',
+                                    'Own brand or manufacturing. Production cost and internal label.'
+                                  )}
                                 </p>
                               </div>
                             </button>
@@ -1511,9 +1718,14 @@ export const ProductsView: React.FC<ProductsViewProps> = ({
                                 }`}
                               />
                               <div>
-                                <p className="text-xs font-semibold text-slate-900">Comprado a proveedor</p>
+                                <p className="text-xs font-semibold text-slate-900">
+                                  {tr('Comprado a proveedor', 'Purchased from supplier')}
+                                </p>
                                 <p className="text-[11px] text-slate-500">
-                                  Adquirido a terceros. Proveedor de compra y su EAN-13 al final.
+                                  {tr(
+                                    'Adquirido a terceros. Proveedor de compra y su EAN-13 al final.',
+                                    'Sourced from third parties. Purchasing supplier and EAN-13 at the end.'
+                                  )}
                                 </p>
                               </div>
                             </button>
@@ -1523,16 +1735,21 @@ export const ProductsView: React.FC<ProductsViewProps> = ({
                         {/* Core Identity */}
                         <div className="p-3.5 bg-white border border-slate-200 rounded-xl space-y-3">
                           <div>
-                            <p className="text-xs font-semibold text-slate-900">Identificación básica</p>
+                            <p className="text-xs font-semibold text-slate-900">
+                              {tr('Identificación básica', 'Basic identification')}
+                            </p>
                             <p className="text-[11px] text-slate-500">
-                              Nombre comercial, marca, fabricante, modelo y estado de catálogo.
+                              {tr(
+                                'Nombre comercial, marca, fabricante, modelo y estado de catálogo.',
+                                'Commercial name, brand, manufacturer, model and catalog status.'
+                              )}
                             </p>
                           </div>
 
                           <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
                             <div className="md:col-span-2">
                               <label className="block text-xs font-medium text-slate-700 mb-1">
-                                Nombre comercial *
+                                {tr('Nombre comercial *', 'Commercial name *')}
                               </label>
                               <input
                                 type="text"
@@ -1543,17 +1760,17 @@ export const ProductsView: React.FC<ProductsViewProps> = ({
                             </div>
                             <div>
                               <label className="block text-xs font-medium text-slate-700 mb-1">
-                                Estado del producto
+                                {tr('Estado del producto', 'Product status')}
                               </label>
                               <select
                                 value={form.status}
                                 onChange={(e) => setForm({ ...form, status: e.target.value as ProductStatus })}
                                 className="w-full px-3 py-1.5 text-sm border border-slate-300 rounded-lg"
                               >
-                                <option value="active">Activo</option>
-                                <option value="inactive">Inactivo</option>
-                                <option value="discontinued">Descatalogado</option>
-                                <option value="archived">Archivado</option>
+                                <option value="active">{tr('Activo', 'Active')}</option>
+                                <option value="inactive">{tr('Inactivo', 'Inactive')}</option>
+                                <option value="discontinued">{tr('Descatalogado', 'Discontinued')}</option>
+                                <option value="archived">{tr('Archivado', 'Archived')}</option>
                               </select>
                             </div>
                           </div>
@@ -1561,10 +1778,13 @@ export const ProductsView: React.FC<ProductsViewProps> = ({
                           <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
                             <div>
                               <label className="block text-xs font-medium text-slate-700 mb-1">
-                                Marca
+                                {tr('Marca', 'Brand')}
                                 <FieldHint
-                                  title="Marca comercial"
-                                  explanation="Nombre comercial bajo el que se vende el producto al cliente final. Puedes buscar una existente o crearla aquí."
+                                  title={tr('Marca comercial', 'Commercial brand')}
+                                  explanation={tr(
+                                    'Nombre comercial bajo el que se vende el producto al cliente final. Puedes buscar una existente o crearla aquí.',
+                                    'Commercial brand under which the product is sold to end customers. Search existing ones or create one here.'
+                                  )}
                                 />
                               </label>
                               <SearchableCreatableSelect
@@ -1574,21 +1794,24 @@ export const ProductsView: React.FC<ProductsViewProps> = ({
                                 options={dataset.brands.map((b) => ({
                                   value: b.id,
                                   label: b.name,
-                                  sublabel: b.country || undefined,
+                                  sublabel: b.country ? translateCatalogOption(b.country, lang) : undefined,
                                 }))}
-                                emptyOptionLabel="Sin marca"
-                                placeholder="Buscar o crear marca..."
-                                searchPlaceholder="Buscar marca o escribir nueva..."
-                                createLabel="Crear marca"
+                                emptyOptionLabel={tr('Sin marca', 'No brand')}
+                                placeholder={tr('Buscar o crear marca...', 'Search or create brand...')}
+                                searchPlaceholder={tr('Buscar marca o escribir nueva...', 'Search brand or type new...')}
+                                createLabel={tr('Crear marca', 'Create brand')}
                                 onCreateNew={handleQuickCreateBrand}
                               />
                             </div>
                             <div>
                               <label className="block text-xs font-medium text-slate-700 mb-1">
-                                Fabricante
+                                {tr('Fabricante', 'Manufacturer')}
                                 <FieldHint
-                                  title="Fabricante vs Proveedor"
-                                  explanation="El fabricante produce el artículo (origen industrial); el proveedor es la empresa a la que se lo compras."
+                                  title={tr('Fabricante vs Proveedor', 'Manufacturer vs Supplier')}
+                                  explanation={tr(
+                                    'El fabricante produce el artículo (origen industrial); el proveedor es la empresa a la que se lo compras.',
+                                    'The manufacturer produces the item (industrial origin); the supplier is the company you buy it from.'
+                                  )}
                                 />
                               </label>
                               <SearchableCreatableSelect
@@ -1598,17 +1821,22 @@ export const ProductsView: React.FC<ProductsViewProps> = ({
                                 options={dataset.manufacturers.map((m) => ({
                                   value: m.id,
                                   label: m.name,
-                                  sublabel: m.country || undefined,
+                                  sublabel: m.country ? translateCatalogOption(m.country, lang) : undefined,
                                 }))}
-                                emptyOptionLabel="Sin fabricante"
-                                placeholder="Buscar o crear fabricante..."
-                                searchPlaceholder="Buscar fabricante o escribir nuevo..."
-                                createLabel="Crear fabricante"
+                                emptyOptionLabel={tr('Sin fabricante', 'No manufacturer')}
+                                placeholder={tr('Buscar o crear fabricante...', 'Search or create manufacturer...')}
+                                searchPlaceholder={tr(
+                                  'Buscar fabricante o escribir nuevo...',
+                                  'Search manufacturer or type new...'
+                                )}
+                                createLabel={tr('Crear fabricante', 'Create manufacturer')}
                                 onCreateNew={handleQuickCreateManufacturer}
                               />
                             </div>
                             <div>
-                              <label className="block text-xs font-medium text-slate-700 mb-1">Modelo</label>
+                              <label className="block text-xs font-medium text-slate-700 mb-1">
+                                {tr('Modelo', 'Model')}
+                              </label>
                               <input
                                 type="text"
                                 value={form.model || ''}
@@ -1617,12 +1845,14 @@ export const ProductsView: React.FC<ProductsViewProps> = ({
                               />
                             </div>
                             <div>
-                              <label className="block text-xs font-medium text-slate-700 mb-1">Tipo de producto</label>
+                              <label className="block text-xs font-medium text-slate-700 mb-1">
+                                {tr('Tipo de producto', 'Product type')}
+                              </label>
                               <ConsistentSelect
                                 value={form.productType || ''}
                                 onChange={(val) => setForm({ ...form, productType: val })}
-                                options={PRODUCT_TYPES}
-                                placeholder="Selecciona tipo..."
+                                options={localizedProductTypes}
+                                placeholder={tr('Selecciona tipo...', 'Select type...')}
                                 className="px-3 py-1.5 text-sm border border-slate-300 rounded-lg bg-white"
                               />
                             </div>
@@ -1634,26 +1864,41 @@ export const ProductsView: React.FC<ProductsViewProps> = ({
                     {formTab === 'descriptions' && (
                       <div className="p-4 bg-white border border-slate-200 rounded-xl space-y-3.5">
                         <div>
-                          <h4 className="text-sm font-semibold text-slate-900">Descripción comercial</h4>
+                          <h4 className="text-sm font-semibold text-slate-900">
+                            {tr('Descripción comercial', 'Commercial description')}
+                          </h4>
                           <p className="text-xs text-slate-500 mt-0.5">
-                            Textos comerciales visibles en listados, fichas de cliente y catálogo digital público.
+                            {tr(
+                              'Textos comerciales visibles en listados, fichas de cliente y catálogo digital público.',
+                              'Commercial texts displayed in listings, client sheets and the public digital catalog.'
+                            )}
                           </p>
                         </div>
                         <div>
-                          <label className="block text-xs font-medium text-slate-700 mb-1">Descripción corta</label>
+                          <label className="block text-xs font-medium text-slate-700 mb-1">
+                            {tr('Descripción corta', 'Short description')}
+                          </label>
                           <input
                             type="text"
-                            placeholder="Resumen breve en una línea para tarjetas y listados..."
+                            placeholder={tr(
+                              'Resumen breve en una línea para tarjetas y listados...',
+                              'Brief one-line summary for cards and lists...'
+                            )}
                             value={form.shortDescription || ''}
                             onChange={(e) => setForm({ ...form, shortDescription: e.target.value })}
                             className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg"
                           />
                         </div>
                         <div>
-                          <label className="block text-xs font-medium text-slate-700 mb-1">Descripción larga</label>
+                          <label className="block text-xs font-medium text-slate-700 mb-1">
+                            {tr('Descripción larga', 'Long description')}
+                          </label>
                           <textarea
                             rows={6}
-                            placeholder="Detalle comercial completo, ventajas, materiales destacados y aplicaciones del producto..."
+                            placeholder={tr(
+                              'Detalle comercial completo, ventajas, materiales destacados y aplicaciones del producto...',
+                              'Full commercial details, benefits, key materials and product applications...'
+                            )}
                             value={form.longDescription || ''}
                             onChange={(e) => setForm({ ...form, longDescription: e.target.value })}
                             className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg"
@@ -1666,20 +1911,26 @@ export const ProductsView: React.FC<ProductsViewProps> = ({
                       <div className="p-4 bg-white border border-slate-200 rounded-xl space-y-4">
                         <div>
                           <h4 className="text-sm font-semibold text-slate-900">
-                            Clasificación jerárquica (busca o crea niveles al vuelo)
+                            {tr(
+                              'Clasificación jerárquica (busca o crea niveles al vuelo)',
+                              'Hierarchical classification (search or create levels on the fly)'
+                            )}
                           </h4>
                           <p className="text-xs text-slate-500 mt-0.5">
-                            Asigna categoría, subcategoría, familia, subfamilia y línea. Alimentarán la fórmula del SKU y del EAN-13 en el paso final.
+                            {tr(
+                              'Asigna categoría, subcategoría, familia, subfamilia y línea. Alimentarán la fórmula del SKU y del EAN-13 en el paso final.',
+                              'Assign category, subcategory, family, subfamily and line. They feed the SKU and EAN-13 formula in the final step.'
+                            )}
                           </p>
                         </div>
                         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3.5">
                           {(
                             [
-                              ['categoryId', 'category', 'Categoría'],
-                              ['subcategoryId', 'subcategory', 'Subcategoría'],
-                              ['familyId', 'family', 'Familia'],
-                              ['subfamilyId', 'subfamily', 'Subfamilia'],
-                              ['lineId', 'line', 'Línea'],
+                              ['categoryId', 'category', tr('Categoría', 'Category')],
+                              ['subcategoryId', 'subcategory', tr('Subcategoría', 'Subcategory')],
+                              ['familyId', 'family', tr('Familia', 'Family')],
+                              ['subfamilyId', 'subfamily', tr('Subfamilia', 'Subfamily')],
+                              ['lineId', 'line', tr('Línea', 'Line')],
                             ] as const
                           ).map(([field, nodeType, label]) => (
                             <div key={field}>
@@ -1692,12 +1943,12 @@ export const ProductsView: React.FC<ProductsViewProps> = ({
                                   .map((c) => ({
                                     value: c.id,
                                     label: c.name,
-                                    sublabel: c.code ? `Cód: ${c.code}` : undefined,
+                                    sublabel: c.code ? `${tr('Cód', 'Code')}: ${c.code}` : undefined,
                                   }))}
                                 emptyOptionLabel="—"
-                                placeholder={`Elegir ${label.toLowerCase()}...`}
-                                searchPlaceholder={`Buscar o crear ${label.toLowerCase()}...`}
-                                createLabel={`Crear ${label.toLowerCase()}`}
+                                placeholder={`${tr('Elegir', 'Select')} ${label.toLowerCase()}...`}
+                                searchPlaceholder={`${tr('Buscar o crear', 'Search or create')} ${label.toLowerCase()}...`}
+                                createLabel={`${tr('Crear', 'Create')} ${label.toLowerCase()}`}
                                 onCreateNew={(name) => handleQuickCreateCategoryNode(name, nodeType)}
                               />
                             </div>
@@ -1709,46 +1960,59 @@ export const ProductsView: React.FC<ProductsViewProps> = ({
                     {formTab === 'technical' && (
                       <div className="p-4 bg-slate-50 border border-slate-200 rounded-xl space-y-3.5">
                         <div>
-                          <h4 className="text-sm font-semibold text-slate-900">Datos técnicos y logísticos esenciales</h4>
+                          <h4 className="text-sm font-semibold text-slate-900">
+                            {tr('Datos técnicos y logísticos esenciales', 'Essential technical and logistics data')}
+                          </h4>
                           <p className="text-xs text-slate-500 mt-0.5">
-                            Campos clave para logística, trazabilidad aduanera y condiciones de garantía.
+                            {tr(
+                              'Campos clave para logística, trazabilidad aduanera y condiciones de garantía.',
+                              'Key fields for logistics, customs traceability and warranty terms.'
+                            )}
                           </p>
                         </div>
 
                         <div className="grid grid-cols-1 sm:grid-cols-3 gap-3.5">
                           <div>
-                            <label className="block text-xs font-medium text-slate-700 mb-1">Peso</label>
+                            <label className="block text-xs font-medium text-slate-700 mb-1">
+                              {tr('Peso', 'Weight')}
+                            </label>
                             <input
                               type="text"
-                              placeholder="Ej. 1,5 kg"
+                              placeholder={tr('Ej. 1,5 kg', 'e.g. 1.5 kg')}
                               value={form.weight || ''}
                               onChange={(e) => setForm({ ...form, weight: e.target.value })}
                               className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg bg-white"
                             />
                           </div>
                           <div>
-                            <label className="block text-xs font-medium text-slate-700 mb-1">Unidad de medida</label>
+                            <label className="block text-xs font-medium text-slate-700 mb-1">
+                              {tr('Unidad de medida', 'Unit of measure')}
+                            </label>
                             <ConsistentSelect
                               value={form.unitOfMeasure || ''}
                               onChange={(val) => setForm({ ...form, unitOfMeasure: val })}
-                              options={UNITS_OF_MEASURE}
-                              placeholder="Selecciona unidad..."
+                              options={localizedUnitsOfMeasure}
+                              placeholder={tr('Selecciona unidad...', 'Select unit...')}
                             />
                           </div>
                           <div>
-                            <label className="block text-xs font-medium text-slate-700 mb-1">Garantía</label>
+                            <label className="block text-xs font-medium text-slate-700 mb-1">
+                              {tr('Garantía', 'Warranty')}
+                            </label>
                             <ConsistentSelect
                               value={form.warranty || ''}
                               onChange={(val) => setForm({ ...form, warranty: val })}
-                              options={WARRANTIES}
-                              placeholder="Selecciona garantía..."
+                              options={localizedWarranties}
+                              placeholder={tr('Selecciona garantía...', 'Select warranty...')}
                             />
                           </div>
                         </div>
 
                         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
                           <div>
-                            <label className="block text-xs font-medium text-slate-700 mb-1">País de origen</label>
+                            <label className="block text-xs font-medium text-slate-700 mb-1">
+                              {tr('País de origen', 'Country of origin')}
+                            </label>
                             <ConsistentSelect
                               value={form.originCountry || ''}
                               onChange={(val) => {
@@ -1757,17 +2021,19 @@ export const ProductsView: React.FC<ProductsViewProps> = ({
                                   setEanCountryPrefix(resolveGs1PrefixForCountry(val));
                                 }
                               }}
-                              options={COUNTRIES}
-                              placeholder="Selecciona país de origen..."
+                              options={localizedCountries}
+                              placeholder={tr('Selecciona país de origen...', 'Select country of origin...')}
                             />
                           </div>
                           <div>
-                            <label className="block text-xs font-medium text-slate-700 mb-1">País de fabricación</label>
+                            <label className="block text-xs font-medium text-slate-700 mb-1">
+                              {tr('País de fabricación', 'Country of manufacture')}
+                            </label>
                             <ConsistentSelect
                               value={form.manufacturingCountry || ''}
                               onChange={(val) => setForm({ ...form, manufacturingCountry: val })}
-                              options={COUNTRIES}
-                              placeholder="Selecciona país de fabricación..."
+                              options={localizedCountries}
+                              placeholder={tr('Selecciona país de fabricación...', 'Select country of manufacture...')}
                             />
                           </div>
                         </div>
@@ -1779,19 +2045,34 @@ export const ProductsView: React.FC<ProductsViewProps> = ({
                         Number(form.costPrice) || 0,
                         Number(form.salePrice) || 0
                       );
-                      const saleWithVat = (Number(form.salePrice) || 0) * (1 - (Number(form.discountPct) || 0) / 100) * (1 + (Number(form.vatRate) || 0) / 100);
+                      const saleWithVat =
+                        (Number(form.salePrice) || 0) *
+                        (1 - (Number(form.discountPct) || 0) / 100) *
+                        (1 + (Number(form.vatRate) || 0) / 100);
                       return (
                         <div className="space-y-3">
                           <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
                             <div>
                               <label className="block text-xs font-medium text-slate-700 mb-1">
-                                {form.sourcingType === 'purchased' ? 'Precio de compra' : 'Coste de fabricación'}
+                                {form.sourcingType === 'purchased'
+                                  ? tr('Precio de compra', 'Purchase price')
+                                  : tr('Coste de fabricación', 'Manufacturing cost')}
                                 <FieldHint
-                                  title={form.sourcingType === 'purchased' ? 'Precio de compra' : 'Coste de fabricación'}
+                                  title={
+                                    form.sourcingType === 'purchased'
+                                      ? tr('Precio de compra', 'Purchase price')
+                                      : tr('Coste de fabricación', 'Manufacturing cost')
+                                  }
                                   explanation={
                                     form.sourcingType === 'purchased'
-                                      ? 'Importe neto al que adquieres el producto a tu proveedor antes de impuestos.'
-                                      : 'Coste unitario estimado de materiales, mano de obra y producción interna del producto propio.'
+                                      ? tr(
+                                          'Importe neto al que adquieres el producto a tu proveedor antes de impuestos.',
+                                          'Net amount you pay your supplier for the product before taxes.'
+                                        )
+                                      : tr(
+                                          'Coste unitario estimado de materiales, mano de obra y producción interna del producto propio.',
+                                          'Estimated unit cost of materials, labor and internal production for your own product.'
+                                        )
                                   }
                                 />
                               </label>
@@ -1805,7 +2086,9 @@ export const ProductsView: React.FC<ProductsViewProps> = ({
                               />
                             </div>
                             <div>
-                              <label className="block text-xs font-medium text-slate-700 mb-1">Precio de venta (sin IVA) *</label>
+                              <label className="block text-xs font-medium text-slate-700 mb-1">
+                                {tr('Precio de venta (sin IVA) *', 'Sale price (excl. VAT) *')}
+                              </label>
                               <input
                                 type="number"
                                 step="0.01"
@@ -1816,7 +2099,9 @@ export const ProductsView: React.FC<ProductsViewProps> = ({
                               />
                             </div>
                             <div>
-                              <label className="block text-xs font-medium text-slate-700 mb-1">IVA (%)</label>
+                              <label className="block text-xs font-medium text-slate-700 mb-1">
+                                {tr('IVA (%)', 'VAT (%)')}
+                              </label>
                               <select
                                 value={form.vatRate ?? 21}
                                 onChange={(e) => setForm({ ...form, vatRate: Number(e.target.value) })}
@@ -1827,13 +2112,15 @@ export const ProductsView: React.FC<ProductsViewProps> = ({
                                 )}
                                 {VAT_RATE_OPTIONS.map((v) => (
                                   <option key={v.value} value={v.value}>
-                                    {v.label}
+                                    {translateCatalogOption(v.label, lang)}
                                   </option>
                                 ))}
                               </select>
                             </div>
                             <div>
-                              <label className="block text-xs font-medium text-slate-700 mb-1">Descuento (%)</label>
+                              <label className="block text-xs font-medium text-slate-700 mb-1">
+                                {tr('Descuento (%)', 'Discount (%)')}
+                              </label>
                               <input
                                 type="number"
                                 step="0.5"
@@ -1850,32 +2137,53 @@ export const ProductsView: React.FC<ProductsViewProps> = ({
                           <div className="grid grid-cols-3 gap-3 p-3 bg-slate-50 border border-slate-200 rounded-lg">
                             <div>
                               <p className="text-xs text-slate-500">
-                                Margen comercial
+                                {tr('Margen comercial', 'Commercial margin')}
                                 <FieldHint
-                                  title="Margen comercial"
-                                  explanation="Porcentaje de beneficio sobre el precio de venta sin IVA: (Venta - Coste) / Venta."
-                                  example="Coste 60€ y Venta 100€ → Margen 40%"
+                                  title={tr('Margen comercial', 'Commercial margin')}
+                                  explanation={tr(
+                                    'Porcentaje de beneficio sobre el precio de venta sin IVA: (Venta - Coste) / Venta.',
+                                    'Profit percentage over net sale price: (Sale - Cost) / Sale.'
+                                  )}
+                                  example={tr(
+                                    'Coste 60€ y Venta 100€ → Margen 40%',
+                                    'Cost €60 and Sale €100 → Margin 40%'
+                                  )}
                                 />
                               </p>
-                              <p className="text-base font-bold font-mono text-slate-900 tabular-nums">{marginPct.toFixed(2)}%</p>
+                              <p className="text-base font-bold font-mono text-slate-900 tabular-nums">
+                                {marginPct.toFixed(2)}%
+                              </p>
                             </div>
                             <div>
                               <p className="text-xs text-slate-500">
-                                Recargo sobre coste
+                                {tr('Recargo sobre coste', 'Cost markup')}
                                 <FieldHint
-                                  title="Recargo (Markup)"
+                                  title={tr('Recargo (Markup)', 'Markup')}
                                   explanation={
                                     form.sourcingType === 'purchased'
-                                      ? 'Porcentaje añadido encima del coste de compra: (Venta - Coste) / Coste.'
-                                      : 'Porcentaje añadido encima del coste de fabricación: (Venta - Coste) / Coste.'
+                                      ? tr(
+                                          'Porcentaje añadido encima del coste de compra: (Venta - Coste) / Coste.',
+                                          'Percentage added on top of purchase cost: (Sale - Cost) / Cost.'
+                                        )
+                                      : tr(
+                                          'Porcentaje añadido encima del coste de fabricación: (Venta - Coste) / Coste.',
+                                          'Percentage added on top of manufacturing cost: (Sale - Cost) / Cost.'
+                                        )
                                   }
-                                  example="Coste 60€ y Venta 100€ → Recargo 66,67%"
+                                  example={tr(
+                                    'Coste 60€ y Venta 100€ → Recargo 66,67%',
+                                    'Cost €60 and Sale €100 → Markup 66.67%'
+                                  )}
                                 />
                               </p>
-                              <p className="text-base font-bold font-mono text-slate-900 tabular-nums">{markupPct.toFixed(2)}%</p>
+                              <p className="text-base font-bold font-mono text-slate-900 tabular-nums">
+                                {markupPct.toFixed(2)}%
+                              </p>
                             </div>
                             <div>
-                              <p className="text-xs text-slate-500">PVP Final (IVA incl.)</p>
+                              <p className="text-xs text-slate-500">
+                                {tr('PVP Final (IVA incl.)', 'Final RRP (incl. VAT)')}
+                              </p>
                               <p className="text-base font-bold font-mono text-blue-700 tabular-nums">
                                 {formatCurrency(saleWithVat, form.currency)}
                               </p>
@@ -1892,9 +2200,15 @@ export const ProductsView: React.FC<ProductsViewProps> = ({
                               <span>
                                 {form.sourcingType === 'purchased'
                                   ? (editingProduct ? linkedSuppliersForEditing.length : draftSupplierLinks.length) > 0
-                                    ? `${editingProduct ? linkedSuppliersForEditing.length : draftSupplierLinks.length} proveedor(es) de compra vinculado(s).`
-                                    : 'Vincularás el proveedor de compra y su EAN-13 en el paso 8.'
-                                  : 'Producto propio: genera su SKU y etiqueta/EAN-13 en el paso 8.'}
+                                    ? `${editingProduct ? linkedSuppliersForEditing.length : draftSupplierLinks.length} ${tr('proveedor(es) de compra vinculado(s).', 'purchasing supplier(s) linked.')}`
+                                    : tr(
+                                        'Vincularás el proveedor de compra y su EAN-13 en el paso 8.',
+                                        'You will link the purchasing supplier and its EAN-13 in step 8.'
+                                      )
+                                  : tr(
+                                      'Producto propio: genera su SKU y etiqueta/EAN-13 en el paso 8.',
+                                      'Own product: generate its SKU and label/EAN-13 in step 8.'
+                                    )}
                               </span>
                             </div>
                             <button
@@ -1902,36 +2216,42 @@ export const ProductsView: React.FC<ProductsViewProps> = ({
                               onClick={() => goToStep('barcode')}
                               className="font-medium text-blue-700 hover:underline whitespace-nowrap"
                             >
-                              Ir al paso final →
+                              {tr('Ir al paso final →', 'Go to final step →')}
                             </button>
                           </div>
 
                           <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                             <div>
-                              <label className="block text-xs font-medium text-slate-700 mb-1">Moneda</label>
+                              <label className="block text-xs font-medium text-slate-700 mb-1">
+                                {tr('Moneda', 'Currency')}
+                              </label>
                               <ConsistentSelect
                                 value={form.currency}
                                 onChange={(val) => setForm({ ...form, currency: val || 'EUR' })}
                                 options={CURRENCY_OPTIONS}
-                                placeholder="Selecciona moneda..."
+                                placeholder={tr('Selecciona moneda...', 'Select currency...')}
                               />
                             </div>
                             <div>
-                              <label className="block text-xs font-medium text-slate-700 mb-1">Unidad de venta</label>
+                              <label className="block text-xs font-medium text-slate-700 mb-1">
+                                {tr('Unidad de venta', 'Sales unit')}
+                              </label>
                               <ConsistentSelect
                                 value={form.salesUnit || ''}
                                 onChange={(val) => setForm({ ...form, salesUnit: val })}
-                                options={SALES_UNITS}
-                                placeholder="Selecciona unidad..."
+                                options={localizedSalesUnits}
+                                placeholder={tr('Selecciona unidad...', 'Select unit...')}
                               />
                             </div>
                             <div>
-                              <label className="block text-xs font-medium text-slate-700 mb-1">Estado comercial</label>
+                              <label className="block text-xs font-medium text-slate-700 mb-1">
+                                {tr('Estado comercial', 'Commercial status')}
+                              </label>
                               <ConsistentSelect
                                 value={form.commercialStatus || ''}
                                 onChange={(val) => setForm({ ...form, commercialStatus: val })}
-                                options={COMMERCIAL_STATUSES}
-                                placeholder="Selecciona estado..."
+                                options={localizedCommercialStatuses}
+                                placeholder={tr('Selecciona estado...', 'Select status...')}
                               />
                             </div>
                           </div>
@@ -1939,18 +2259,23 @@ export const ProductsView: React.FC<ProductsViewProps> = ({
                           {/* Volume Prices */}
                           <div className="space-y-1.5 pt-2 border-t border-slate-100">
                             <div className="flex items-center justify-between">
-                              <span className="text-xs font-semibold text-slate-700">Precios por volumen (escalados)</span>
+                              <span className="text-xs font-semibold text-slate-700">
+                                {tr('Precios por volumen (escalados)', 'Volume pricing (tiers)')}
+                              </span>
                               <button
                                 type="button"
                                 onClick={() =>
                                   setForm((prev) => ({
                                     ...prev,
-                                    volumePrices: [...(prev.volumePrices || []), { minQty: 10, price: Number(form.salePrice) || 0 }],
+                                    volumePrices: [
+                                      ...(prev.volumePrices || []),
+                                      { minQty: 10, price: Number(form.salePrice) || 0 },
+                                    ],
                                   }))
                                 }
                                 className="text-xs font-medium text-blue-700 hover:underline"
                               >
-                                + Añadir tramo
+                                {tr('+ Añadir tramo', '+ Add tier')}
                               </button>
                             </div>
                             <div className="space-y-1.5 max-h-24 overflow-y-auto pr-1">
@@ -1967,7 +2292,9 @@ export const ProductsView: React.FC<ProductsViewProps> = ({
                                     }}
                                     className="w-28 px-2.5 py-1 text-xs border border-slate-300 rounded-lg font-mono"
                                   />
-                                  <span className="text-xs text-slate-500">unidades →</span>
+                                  <span className="text-xs text-slate-500">
+                                    {tr('unidades →', 'units →')}
+                                  </span>
                                   <input
                                     type="number"
                                     step="0.01"
@@ -2004,13 +2331,16 @@ export const ProductsView: React.FC<ProductsViewProps> = ({
                       <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-start">
                         <div className="lg:col-span-5">
                           <ImageField
-                            label="Imagen principal del producto"
+                            label={tr('Imagen principal del producto', 'Main product image')}
                             aspectClass="w-16 h-16"
                             value={form.mainImageUrl || ''}
                             onChange={(nextUrl) => setForm({ ...form, mainImageUrl: nextUrl })}
                             uploadOptions={{ maxDimension: 960, maxDataUrlLength: 160000 }}
                             presets={[
-                              ...PRESET_IMAGES.slice(0, 4),
+                              ...PRESET_IMAGES.slice(0, 4).map((p) => ({
+                                label: lang === 'en' ? p.labelEn : p.labelEs,
+                                url: p.url,
+                              })),
                               ...dataset.documents
                                 .filter((d) => d.docType === 'photo' && d.dataUrl)
                                 .slice(0, 2)
@@ -2023,12 +2353,12 @@ export const ProductsView: React.FC<ProductsViewProps> = ({
                           <div className="p-3 border border-slate-200 rounded-xl bg-white space-y-2">
                             <div className="flex flex-wrap items-center justify-between gap-2">
                               <span className="text-xs font-semibold text-slate-800">
-                                Galería de fotografías ({(form.galleryUrls || []).length}/10)
+                                {tr('Galería de fotografías', 'Photo gallery')} ({(form.galleryUrls || []).length}/10)
                               </span>
                               <div className="flex items-center gap-2">
                                 <label className="inline-flex items-center gap-1 px-2.5 py-1 text-xs font-medium text-white bg-slate-900 hover:bg-slate-800 rounded-md cursor-pointer whitespace-nowrap">
                                   <Upload className="w-3 h-3" />
-                                  Subir fotos
+                                  {tr('Subir fotos', 'Upload photos')}
                                   <input
                                     type="file"
                                     accept="image/*"
@@ -2049,7 +2379,14 @@ export const ProductsView: React.FC<ProductsViewProps> = ({
                                           });
                                           uploaded.push(dataUrl);
                                         } catch (err) {
-                                          setFormError(err instanceof Error ? err.message : 'Error al procesar imagen de galería.');
+                                          setFormError(
+                                            err instanceof Error
+                                              ? err.message
+                                              : tr(
+                                                  'Error al procesar imagen de galería.',
+                                                  'Error processing gallery image.'
+                                                )
+                                          );
                                         }
                                       }
                                       if (uploaded.length > 0) {
@@ -2080,14 +2417,22 @@ export const ProductsView: React.FC<ProductsViewProps> = ({
 
                             {(form.galleryUrls || []).length === 0 ? (
                               <p className="text-xs text-slate-400">
-                                Sube fotografías adicionales desde tu dispositivo.
+                                {tr(
+                                  'Sube fotografías adicionales desde tu dispositivo.',
+                                  'Upload additional photos from your device.'
+                                )}
                               </p>
                             ) : (
                               <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 max-h-36 overflow-y-auto pr-1">
                                 {(form.galleryUrls || []).map((url, idx) => (
-                                  <div key={idx} className="p-2 border border-slate-200 rounded-lg bg-slate-50/60 space-y-1.5">
+                                  <div
+                                    key={idx}
+                                    className="p-2 border border-slate-200 rounded-lg bg-slate-50/60 space-y-1.5"
+                                  >
                                     <div className="flex items-center justify-between gap-2">
-                                      <span className="text-[11px] font-medium text-slate-500">Foto #{idx + 1}</span>
+                                      <span className="text-[11px] font-medium text-slate-500">
+                                        {tr('Foto', 'Photo')} #{idx + 1}
+                                      </span>
                                       <button
                                         type="button"
                                         onClick={() =>
@@ -2097,7 +2442,7 @@ export const ProductsView: React.FC<ProductsViewProps> = ({
                                           })
                                         }
                                         className="text-slate-400 hover:text-rose-600"
-                                        title="Eliminar foto de galería"
+                                        title={tr('Eliminar foto de galería', 'Delete gallery photo')}
                                       >
                                         <Trash2 className="w-3.5 h-3.5" />
                                       </button>
@@ -2121,7 +2466,7 @@ export const ProductsView: React.FC<ProductsViewProps> = ({
                           <div className="p-3 border border-slate-200 rounded-xl bg-white space-y-2">
                             <div className="flex items-center justify-between">
                               <span className="text-xs font-semibold text-slate-800">
-                                Fichas técnicas, manuales y PDFs
+                                {tr('Fichas técnicas, manuales y PDFs', 'Datasheets, manuals & PDFs')}
                               </span>
                               <button
                                 type="button"
@@ -2130,18 +2475,26 @@ export const ProductsView: React.FC<ProductsViewProps> = ({
                                     ...prev,
                                     attachments: [
                                       ...(prev.attachments || []),
-                                      { id: `att_${Date.now()}`, name: 'Ficha técnica', type: 'datasheet', url: '' },
+                                      {
+                                        id: `att_${Date.now()}`,
+                                        name: tr('Ficha técnica', 'Datasheet'),
+                                        type: 'datasheet',
+                                        url: '',
+                                      },
                                     ],
                                   }))
                                 }
                                 className="text-xs font-medium text-blue-700 hover:underline"
                               >
-                                + Añadir documento
+                                {tr('+ Añadir documento', '+ Add document')}
                               </button>
                             </div>
                             {(form.attachments || []).length === 0 ? (
                               <p className="text-xs text-slate-400">
-                                Adjunta manuales, certificados o catálogos del fabricante en PDF.
+                                {tr(
+                                  'Adjunta manuales, certificados o catálogos del fabricante en PDF.',
+                                  'Attach manufacturer manuals, certificates or catalogs in PDF.'
+                                )}
                               </p>
                             ) : (
                               <div className="space-y-1.5 max-h-32 overflow-y-auto pr-1">
@@ -2149,7 +2502,7 @@ export const ProductsView: React.FC<ProductsViewProps> = ({
                                   <div key={att.id} className="grid grid-cols-1 sm:grid-cols-12 gap-1.5 items-center">
                                     <input
                                       type="text"
-                                      placeholder="Nombre"
+                                      placeholder={tr('Nombre', 'Name')}
                                       value={att.name}
                                       onChange={(e) => {
                                         const next = [...(form.attachments || [])];
@@ -2167,16 +2520,16 @@ export const ProductsView: React.FC<ProductsViewProps> = ({
                                       }}
                                       className="sm:col-span-3 px-2 py-1 text-xs border border-slate-300 rounded-md bg-white"
                                     >
-                                      <option value="datasheet">Ficha técnica</option>
-                                      <option value="manual">Manual</option>
-                                      <option value="pdf">Documento PDF</option>
-                                      <option value="certificate">Certificado</option>
-                                      <option value="catalog">Catálogo</option>
+                                      <option value="datasheet">{tr('Ficha técnica', 'Datasheet')}</option>
+                                      <option value="manual">{tr('Manual', 'Manual')}</option>
+                                      <option value="pdf">{tr('Documento PDF', 'PDF document')}</option>
+                                      <option value="certificate">{tr('Certificado', 'Certificate')}</option>
+                                      <option value="catalog">{tr('Catálogo', 'Catalog')}</option>
                                     </select>
                                     <input
                                       type="text"
-                                      placeholder="URL o archivo"
-                                      value={att.url.startsWith('data:') ? 'Archivo cargado' : att.url}
+                                      placeholder={tr('URL o archivo', 'URL or file')}
+                                      value={att.url.startsWith('data:') ? tr('Archivo cargado', 'File uploaded') : att.url}
                                       readOnly={att.url.startsWith('data:')}
                                       onChange={(e) => {
                                         const next = [...(form.attachments || [])];
@@ -2187,7 +2540,7 @@ export const ProductsView: React.FC<ProductsViewProps> = ({
                                     />
                                     <label className="sm:col-span-2 inline-flex items-center justify-center gap-1 px-2 py-1 text-[11px] font-medium text-slate-700 bg-slate-100 hover:bg-slate-200 rounded-md cursor-pointer whitespace-nowrap">
                                       <Upload className="w-3 h-3" />
-                                      Subir
+                                      {tr('Subir', 'Upload')}
                                       <input
                                         type="file"
                                         accept=".pdf,image/*"
@@ -2206,7 +2559,11 @@ export const ProductsView: React.FC<ProductsViewProps> = ({
                                             };
                                             setForm({ ...form, attachments: next });
                                           } catch (err) {
-                                            setFormError(err instanceof Error ? err.message : 'No se pudo adjuntar el archivo.');
+                                            setFormError(
+                                              err instanceof Error
+                                                ? err.message
+                                                : tr('No se pudo adjuntar el archivo.', 'Could not attach file.')
+                                            );
                                           }
                                         }}
                                         className="hidden"
@@ -2233,697 +2590,782 @@ export const ProductsView: React.FC<ProductsViewProps> = ({
                       </div>
                     )}
 
-          {formTab === 'variants' && (
-            <div className="space-y-4">
-              <div className="p-4 bg-slate-50 border border-slate-200 rounded-lg space-y-3">
-                <div className="flex items-center justify-between">
-                  <div className="flex items-center gap-2">
-                    <Sparkles className="w-4 h-4 text-blue-700" />
-                    <span className="text-xs font-semibold text-slate-900">
-                      Generador automático de combinaciones de atributos
-                    </span>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={handleGenerateVariantCombinations}
-                    className="px-3 py-1.5 text-xs font-medium text-white bg-slate-900 hover:bg-slate-800 rounded-lg"
-                  >
-                    Generar combinaciones
-                  </button>
-                </div>
-                <div className="grid grid-cols-1 sm:grid-cols-4 gap-3">
-                  <ConsistentSelect
-                    value={attrName1}
-                    onChange={(val) => setAttrName1(val)}
-                    options={VARIANT_ATTRIBUTE_NAMES}
-                    placeholder="Atributo 1..."
-                    className="px-3 py-1.5 text-xs border border-slate-300 rounded-lg bg-white"
-                  />
-                  <input
-                    type="text"
-                    value={attrVals1}
-                    onChange={(e) => setAttrVals1(e.target.value)}
-                    placeholder="Valores separados por coma"
-                    className="px-3 py-1.5 text-xs border border-slate-300 rounded-lg bg-white"
-                  />
-                  <ConsistentSelect
-                    value={attrName2}
-                    onChange={(val) => setAttrName2(val)}
-                    options={VARIANT_ATTRIBUTE_NAMES}
-                    placeholder="Atributo 2 (opcional)..."
-                    className="px-3 py-1.5 text-xs border border-slate-300 rounded-lg bg-white"
-                  />
-                  <input
-                    type="text"
-                    value={attrVals2}
-                    onChange={(e) => setAttrVals2(e.target.value)}
-                    placeholder="Valores separados por coma"
-                    className="px-3 py-1.5 text-xs border border-slate-300 rounded-lg bg-white"
-                  />
-                </div>
-              </div>
+                    {formTab === 'variants' && (
+                      <div className="space-y-4">
+                        <div className="p-4 bg-slate-50 border border-slate-200 rounded-lg space-y-3">
+                          <div className="flex items-center justify-between">
+                            <div className="flex items-center gap-2">
+                              <Sparkles className="w-4 h-4 text-blue-700" />
+                              <span className="text-xs font-semibold text-slate-900">
+                                {tr(
+                                  'Generador automático de combinaciones de atributos',
+                                  'Automatic attribute combination generator'
+                                )}
+                              </span>
+                            </div>
+                            <button
+                              type="button"
+                              onClick={handleGenerateVariantCombinations}
+                              className="px-3 py-1.5 text-xs font-medium text-white bg-slate-900 hover:bg-slate-800 rounded-lg"
+                            >
+                              {tr('Generar combinaciones', 'Generate combinations')}
+                            </button>
+                          </div>
+                          <div className="grid grid-cols-1 sm:grid-cols-4 gap-3">
+                            <ConsistentSelect
+                              value={attrName1}
+                              onChange={(val) => setAttrName1(val)}
+                              options={localizedVariantAttributes}
+                              placeholder={tr('Atributo 1...', 'Attribute 1...')}
+                              className="px-3 py-1.5 text-xs border border-slate-300 rounded-lg bg-white"
+                            />
+                            <input
+                              type="text"
+                              value={attrVals1}
+                              onChange={(e) => setAttrVals1(e.target.value)}
+                              placeholder={tr('Valores separados por coma', 'Comma-separated values')}
+                              className="px-3 py-1.5 text-xs border border-slate-300 rounded-lg bg-white"
+                            />
+                            <ConsistentSelect
+                              value={attrName2}
+                              onChange={(val) => setAttrName2(val)}
+                              options={localizedVariantAttributes}
+                              placeholder={tr('Atributo 2 (opcional)...', 'Attribute 2 (optional)...')}
+                              className="px-3 py-1.5 text-xs border border-slate-300 rounded-lg bg-white"
+                            />
+                            <input
+                              type="text"
+                              value={attrVals2}
+                              onChange={(e) => setAttrVals2(e.target.value)}
+                              placeholder={tr('Valores separados por coma', 'Comma-separated values')}
+                              className="px-3 py-1.5 text-xs border border-slate-300 rounded-lg bg-white"
+                            />
+                          </div>
+                        </div>
 
-              {(form.variants || []).length === 0 ? (
-                <p className="text-xs text-slate-500 text-center py-6">
-                  No hay variantes configuradas. Usa el generador superior para crear combinaciones.
-                </p>
-              ) : (
-                <div className="space-y-2 max-h-[290px] overflow-y-auto pr-1">
-                  {(form.variants || []).map((v, idx) => (
-                    <div
-                      key={v.id}
-                      className="grid grid-cols-1 sm:grid-cols-6 gap-2 items-center p-3 border border-slate-200 rounded-lg"
-                    >
-                      <div className="sm:col-span-2 space-y-1.5">
-                        <p className="text-xs font-medium text-slate-900">
-                          {Object.entries(v.attributes)
-                            .map(([k, val]) => `${k}: ${val}`)
-                            .join(' · ')}
-                        </p>
-                        <ImageField
-                          compact
-                          value={v.imageUrl || ''}
-                          uploadOptions={{ maxDimension: 480, maxDataUrlLength: 45000 }}
-                          onChange={(nextUrl) => {
-                            const next = [...(form.variants || [])];
-                            next[idx] = { ...next[idx], imageUrl: nextUrl };
-                            setForm({ ...form, variants: next });
-                          }}
-                        />
+                        {(form.variants || []).length === 0 ? (
+                          <p className="text-xs text-slate-500 text-center py-6">
+                            {tr(
+                              'No hay variantes configuradas. Usa el generador superior para crear combinaciones.',
+                              'No variants configured. Use the generator above to create combinations.'
+                            )}
+                          </p>
+                        ) : (
+                          <div className="space-y-2 max-h-[290px] overflow-y-auto pr-1">
+                            {(form.variants || []).map((v, idx) => (
+                              <div
+                                key={v.id}
+                                className="grid grid-cols-1 sm:grid-cols-6 gap-2 items-center p-3 border border-slate-200 rounded-lg"
+                              >
+                                <div className="sm:col-span-2 space-y-1.5">
+                                  <p className="text-xs font-medium text-slate-900">
+                                    {Object.entries(v.attributes)
+                                      .map(([k, val]) => `${translateCatalogOption(k, lang)}: ${val}`)
+                                      .join(' · ')}
+                                  </p>
+                                  <ImageField
+                                    compact
+                                    value={v.imageUrl || ''}
+                                    uploadOptions={{ maxDimension: 480, maxDataUrlLength: 45000 }}
+                                    onChange={(nextUrl) => {
+                                      const next = [...(form.variants || [])];
+                                      next[idx] = { ...next[idx], imageUrl: nextUrl };
+                                      setForm({ ...form, variants: next });
+                                    }}
+                                  />
+                                </div>
+                                <input
+                                  type="text"
+                                  value={v.sku}
+                                  placeholder={tr('SKU variante', 'Variant SKU')}
+                                  onChange={(e) => {
+                                    const next = [...(form.variants || [])];
+                                    next[idx] = { ...next[idx], sku: e.target.value };
+                                    setForm({ ...form, variants: next });
+                                  }}
+                                  className="px-2.5 py-1.5 text-xs border border-slate-300 rounded font-mono"
+                                />
+                                <input
+                                  type="text"
+                                  value={v.ean13 || ''}
+                                  placeholder="EAN-13"
+                                  onChange={(e) => {
+                                    const next = [...(form.variants || [])];
+                                    next[idx] = { ...next[idx], ean13: e.target.value };
+                                    setForm({ ...form, variants: next });
+                                  }}
+                                  className="px-2.5 py-1.5 text-xs border border-slate-300 rounded font-mono"
+                                />
+                                <input
+                                  type="number"
+                                  step="0.01"
+                                  value={v.price}
+                                  onChange={(e) => {
+                                    const next = [...(form.variants || [])];
+                                    next[idx] = { ...next[idx], price: Number(e.target.value) };
+                                    setForm({ ...form, variants: next });
+                                  }}
+                                  className="px-2.5 py-1.5 text-xs border border-slate-300 rounded font-mono tabular-nums"
+                                />
+                                <div className="flex items-center justify-end gap-2">
+                                  <label className="inline-flex items-center gap-1 text-xs text-slate-700">
+                                    <input
+                                      type="checkbox"
+                                      checked={v.active}
+                                      onChange={(e) => {
+                                        const next = [...(form.variants || [])];
+                                        next[idx] = { ...next[idx], active: e.target.checked };
+                                        setForm({ ...form, variants: next });
+                                      }}
+                                    />
+                                    {tr('Activa', 'Active')}
+                                  </label>
+                                  <button
+                                    type="button"
+                                    onClick={() =>
+                                      setForm({
+                                        ...form,
+                                        variants: (form.variants || []).filter((_, i) => i !== idx),
+                                      })
+                                    }
+                                    className="p-1 text-slate-400 hover:text-rose-600"
+                                  >
+                                    <Trash2 className="w-4 h-4" />
+                                  </button>
+                                </div>
+                              </div>
+                            ))}
+                          </div>
+                        )}
                       </div>
-                      <input
-                        type="text"
-                        value={v.sku}
-                        placeholder="SKU variante"
-                        onChange={(e) => {
-                          const next = [...(form.variants || [])];
-                          next[idx] = { ...next[idx], sku: e.target.value };
-                          setForm({ ...form, variants: next });
-                        }}
-                        className="px-2.5 py-1.5 text-xs border border-slate-300 rounded font-mono"
-                      />
-                      <input
-                        type="text"
-                        value={v.ean13 || ''}
-                        placeholder="EAN-13"
-                        onChange={(e) => {
-                          const next = [...(form.variants || [])];
-                          next[idx] = { ...next[idx], ean13: e.target.value };
-                          setForm({ ...form, variants: next });
-                        }}
-                        className="px-2.5 py-1.5 text-xs border border-slate-300 rounded font-mono"
-                      />
-                      <input
-                        type="number"
-                        step="0.01"
-                        value={v.price}
-                        onChange={(e) => {
-                          const next = [...(form.variants || [])];
-                          next[idx] = { ...next[idx], price: Number(e.target.value) };
-                          setForm({ ...form, variants: next });
-                        }}
-                        className="px-2.5 py-1.5 text-xs border border-slate-300 rounded font-mono tabular-nums"
-                      />
-                      <div className="flex items-center justify-end gap-2">
-                        <label className="inline-flex items-center gap-1 text-xs text-slate-700">
-                          <input
-                            type="checkbox"
-                            checked={v.active}
-                            onChange={(e) => {
-                              const next = [...(form.variants || [])];
-                              next[idx] = { ...next[idx], active: e.target.checked };
-                              setForm({ ...form, variants: next });
-                            }}
-                          />
-                          Activa
-                        </label>
-                        <button
-                          type="button"
-                          onClick={() =>
-                            setForm({
-                              ...form,
-                              variants: (form.variants || []).filter((_, i) => i !== idx),
-                            })
-                          }
-                          className="p-1 text-slate-400 hover:text-rose-600"
-                        >
-                          <Trash2 className="w-4 h-4" />
-                        </button>
-                      </div>
-                    </div>
-                  ))}
-                </div>
-              )}
-            </div>
-          )}
+                    )}
 
-          {formTab === 'barcode' && (() => {
-            const isPurchased = form.sourcingType === 'purchased';
-            const eanCheck = form.ean13?.trim() ? validateEan13(form.ean13) : null;
-            const catNum = getTaxonomyNumericCode(form.categoryId, ['category']);
-            const seqOrder = getCreationOrderSequence();
-            const companySeed = getCompanySeedForEan();
-            const companyDigits = eanCompanyCode.replace(/\D/g, '');
-            const formulaPreview = generateStructuredEan13({
-              gs1Prefix: eanCountryPrefix,
-              companyCode: companyDigits.length > 0 ? companyDigits : undefined,
-              companySeed,
-              categoryNum: catNum,
-              sequenceOrder: seqOrder,
-            });
+                    {formTab === 'barcode' && (() => {
+                      const isPurchased = form.sourcingType === 'purchased';
+                      const eanCheck = form.ean13?.trim() ? validateEan13(form.ean13) : null;
+                      const catNum = getTaxonomyNumericCode(form.categoryId, ['category']);
+                      const seqOrder = getCreationOrderSequence();
+                      const companySeed = getCompanySeedForEan();
+                      const companyDigits = eanCompanyCode.replace(/\D/g, '');
+                      const formulaPreview = generateStructuredEan13({
+                        gs1Prefix: eanCountryPrefix,
+                        companyCode: companyDigits.length > 0 ? companyDigits : undefined,
+                        companySeed,
+                        categoryNum: catNum,
+                        sequenceOrder: seqOrder,
+                      });
 
-            const activeCarouselSlide = codeCarouselIndex;
-            const carouselTitle =
-              activeCarouselSlide === 0
-                ? 'Código de barras comercial (EAN-13)'
-                : 'Código de barras interno (SKU · Code 128)';
-            const carouselValue = activeCarouselSlide === 0 ? form.ean13 || '' : form.sku || '';
+                      const activeCarouselSlide = codeCarouselIndex;
+                      const carouselTitle =
+                        activeCarouselSlide === 0
+                          ? tr('Código de barras comercial (EAN-13)', 'Commercial barcode (EAN-13)')
+                          : tr('Código de barras interno (SKU · Code 128)', 'Internal barcode (SKU · Code 128)');
+                      const carouselValue = activeCarouselSlide === 0 ? form.ean13 || '' : form.sku || '';
 
-            const codeCarouselPanel = (
-              <div className="border border-slate-200 rounded-xl bg-slate-50/70 p-3 space-y-2.5">
-                <div className="flex items-center justify-between gap-2">
-                  <div className="min-w-0">
-                    <p className="text-xs font-semibold text-slate-900 truncate">{carouselTitle}</p>
-                    <p className="text-[11px] text-slate-500">
-                      Vista {activeCarouselSlide + 1} de 2 · Alterna entre EAN-13 y SKU
-                    </p>
-                  </div>
-                  <div className="flex items-center gap-1 shrink-0">
-                    <button
-                      type="button"
-                      onClick={() => setCodeCarouselIndex((prev) => (prev === 0 ? 1 : 0))}
-                      aria-label="Código anterior"
-                      className="p-1.5 bg-white border border-slate-200 hover:bg-slate-100 rounded-md text-slate-700"
-                    >
-                      <ChevronLeft className="w-3.5 h-3.5" />
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setCodeCarouselIndex((prev) => (prev === 0 ? 1 : 0))}
-                      aria-label="Código siguiente"
-                      className="p-1.5 bg-white border border-slate-200 hover:bg-slate-100 rounded-md text-slate-700"
-                    >
-                      <ChevronRight className="w-3.5 h-3.5" />
-                    </button>
-                  </div>
-                </div>
-
-                <div className="grid grid-cols-2 gap-1 p-0.5 bg-slate-200/70 rounded-lg">
-                  <button
-                    type="button"
-                    onClick={() => setCodeCarouselIndex(0)}
-                    className={`py-1 text-[11px] font-medium rounded-md transition-colors ${
-                      activeCarouselSlide === 0
-                        ? 'bg-white text-slate-900 shadow-sm'
-                        : 'text-slate-600 hover:text-slate-900'
-                    }`}
-                  >
-                    1 · EAN-13 {form.ean13?.trim() ? '✓' : ''}
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setCodeCarouselIndex(1)}
-                    className={`py-1 text-[11px] font-medium rounded-md transition-colors ${
-                      activeCarouselSlide === 1
-                        ? 'bg-white text-slate-900 shadow-sm'
-                        : 'text-slate-600 hover:text-slate-900'
-                    }`}
-                  >
-                    2 · SKU (Code 128) {form.sku?.trim() ? '✓' : ''}
-                  </button>
-                </div>
-
-                {carouselValue.trim() ? (
-                  <BarcodeDisplay
-                    value={carouselValue}
-                    label={form.name || 'Producto sin título'}
-                    sku={form.sku}
-                    priceLabel={formatCurrency(form.salePrice, form.currency)}
-                    isTestBarcode={activeCarouselSlide === 0 ? form.isTestBarcode : false}
-                  />
-                ) : (
-                  <div className="border border-dashed border-slate-300 bg-white rounded-lg p-5 text-center space-y-2">
-                    <p className="text-xs text-slate-500">
-                      {activeCarouselSlide === 0
-                        ? 'Aún no has generado o introducido el código EAN-13.'
-                        : 'Aún no has generado el SKU interno desde tu clasificación.'}
-                    </p>
-                    <button
-                      type="button"
-                      onClick={() =>
-                        activeCarouselSlide === 0 ? handleGenerateLegalEan13() : handleGenerateSku()
-                      }
-                      className="px-3 py-1.5 text-xs font-medium text-white bg-slate-900 hover:bg-slate-800 rounded-md"
-                    >
-                      {activeCarouselSlide === 0 ? 'Generar EAN-13 ahora' : 'Generar SKU ahora'}
-                    </button>
-                  </div>
-                )}
-              </div>
-            );
-
-            const supplierLinkingBlock = (
-              <div className="space-y-2.5">
-                <div className="p-3 bg-slate-50 border border-slate-200 rounded-xl space-y-2.5">
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-                    <div className="sm:col-span-2">
-                      <label className="block text-[11px] font-medium text-slate-700 mb-1">
-                        Proveedor al que se compra *
-                      </label>
-                      <SearchableCreatableSelect
-                        compact
-                        value={inlineSupForm.supplierId}
-                        onChange={(val) => setInlineSupForm({ ...inlineSupForm, supplierId: val })}
-                        options={dataset.suppliers.map((s) => ({
-                          value: s.id,
-                          label: s.tradeName,
-                          sublabel: `${s.supplierCode || 'Sin cód.'} · ${s.paymentTerms || '30 días'}`,
-                        }))}
-                        placeholder="Buscar proveedor o crear nuevo..."
-                        searchPlaceholder="Escribe nombre del proveedor..."
-                        createLabel="Crear proveedor"
-                        onCreateNew={handleQuickCreateSupplier}
-                      />
-                    </div>
-                    <div>
-                      <label className="block text-[11px] font-medium text-slate-700 mb-1">
-                        Ref. en proveedor
-                      </label>
-                      <input
-                        type="text"
-                        placeholder="Ej. PROV-882"
-                        value={inlineSupForm.supplierRef}
-                        onChange={(e) => setInlineSupForm({ ...inlineSupForm, supplierRef: e.target.value })}
-                        className="w-full px-2.5 py-1 text-xs border border-slate-300 rounded-lg bg-white font-mono"
-                      />
-                    </div>
-                    <div className="grid grid-cols-3 gap-1.5">
-                      <div>
-                        <label className="block text-[11px] font-medium text-slate-700 mb-1">Coste (€)</label>
-                        <input
-                          type="number"
-                          step="0.01"
-                          min="0"
-                          value={inlineSupForm.purchasePrice}
-                          onChange={(e) => setInlineSupForm({ ...inlineSupForm, purchasePrice: Number(e.target.value) })}
-                          className="w-full px-2 py-1 text-xs border border-slate-300 rounded-lg bg-white font-mono"
-                        />
-                      </div>
-                      <div>
-                        <label className="block text-[11px] font-medium text-slate-700 mb-1">Dto. %</label>
-                        <input
-                          type="number"
-                          step="0.5"
-                          min="0"
-                          value={inlineSupForm.discountPct}
-                          onChange={(e) => setInlineSupForm({ ...inlineSupForm, discountPct: Number(e.target.value) })}
-                          className="w-full px-2 py-1 text-xs border border-slate-300 rounded-lg bg-white font-mono"
-                        />
-                      </div>
-                      <div>
-                        <label className="block text-[11px] font-medium text-slate-700 mb-1">Días</label>
-                        <input
-                          type="number"
-                          min="0"
-                          value={inlineSupForm.deliveryDays}
-                          onChange={(e) => setInlineSupForm({ ...inlineSupForm, deliveryDays: Number(e.target.value) })}
-                          className="w-full px-2 py-1 text-xs border border-slate-300 rounded-lg bg-white font-mono"
-                        />
-                      </div>
-                    </div>
-                  </div>
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <label className="inline-flex items-center gap-1.5 text-xs text-slate-700">
-                      <input
-                        type="checkbox"
-                        checked={inlineSupForm.isPrimary}
-                        onChange={(e) => setInlineSupForm({ ...inlineSupForm, isPrimary: e.target.checked })}
-                      />
-                      Proveedor principal
-                    </label>
-                    <button
-                      type="button"
-                      disabled={!inlineSupForm.supplierId || savingSupLink}
-                      onClick={() => void handleAddInlineSupplierLink()}
-                      className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-white bg-slate-900 hover:bg-slate-800 rounded-lg disabled:opacity-50"
-                    >
-                      <Link2 className="w-3.5 h-3.5" />
-                      {savingSupLink ? 'Vinculando...' : 'Vincular al producto'}
-                    </button>
-                  </div>
-                </div>
-
-                {editingProduct ? (
-                  linkedSuppliersForEditing.length === 0 ? (
-                    <p className="text-xs text-slate-500">
-                      Aún no hay proveedores vinculados. Usa el buscador superior para añadir uno.
-                    </p>
-                  ) : (
-                    <div className="divide-y divide-slate-100 border border-slate-200 rounded-xl bg-white max-h-28 overflow-y-auto">
-                      {linkedSuppliersForEditing.map((link) => {
-                        const netCost = Number(
-                          (link.purchasePrice * (1 - (link.discountPct || 0) / 100)).toFixed(2)
-                        );
-                        return (
-                          <div key={link.id} className="p-2.5 flex items-center justify-between gap-3 text-xs">
+                      const codeCarouselPanel = (
+                        <div className="border border-slate-200 rounded-xl bg-slate-50/70 p-3 space-y-2.5">
+                          <div className="flex items-center justify-between gap-2">
                             <div className="min-w-0">
-                              <p className="font-semibold text-slate-900 truncate">
-                                {link.supplier?.tradeName || 'Proveedor'} {link.isPrimary ? '· Principal' : ''}
-                              </p>
-                              <p className="text-slate-500 font-mono text-[11px]">
-                                Ref: {link.supplierRef || '—'} · Dto: {link.discountPct || 0}% · {link.deliveryDays ?? '—'} días
+                              <p className="text-xs font-semibold text-slate-900 truncate">{carouselTitle}</p>
+                              <p className="text-[11px] text-slate-500">
+                                {tr(
+                                  `Vista ${activeCarouselSlide + 1} de 2 · Alterna entre EAN-13 y SKU`,
+                                  `View ${activeCarouselSlide + 1} of 2 · Switch between EAN-13 & SKU`
+                                )}
                               </p>
                             </div>
-                            <div className="flex items-center gap-2 shrink-0">
-                              <div className="text-right">
-                                <span className="font-mono font-semibold text-slate-900 tabular-nums block">
-                                  {formatCurrency(netCost, form.currency)}
-                                </span>
-                                <button
-                                  type="button"
-                                  onClick={() => setForm((prev) => ({ ...prev, costPrice: netCost }))}
-                                  className="text-[11px] text-blue-700 hover:underline"
-                                >
-                                  Usar coste
-                                </button>
-                              </div>
+                            <div className="flex items-center gap-1 shrink-0">
                               <button
                                 type="button"
-                                title="Desvincular proveedor"
-                                onClick={async () => {
-                                  setFormError('');
-                                  try {
-                                    await deleteRecord('productSuppliers', link.id, 'Relación producto-proveedor');
-                                    await onRefresh();
-                                  } catch (err) {
-                                    setFormError(formatActionError(err));
-                                  }
-                                }}
-                                className="p-1 text-slate-400 hover:text-rose-600"
+                                onClick={() => setCodeCarouselIndex((prev) => (prev === 0 ? 1 : 0))}
+                                aria-label={tr('Código anterior', 'Previous code')}
+                                className="p-1.5 bg-white border border-slate-200 hover:bg-slate-100 rounded-md text-slate-700"
                               >
-                                <Trash2 className="w-3.5 h-3.5" />
+                                <ChevronLeft className="w-3.5 h-3.5" />
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => setCodeCarouselIndex((prev) => (prev === 0 ? 1 : 0))}
+                                aria-label={tr('Código siguiente', 'Next code')}
+                                className="p-1.5 bg-white border border-slate-200 hover:bg-slate-100 rounded-md text-slate-700"
+                              >
+                                <ChevronRight className="w-3.5 h-3.5" />
                               </button>
                             </div>
                           </div>
-                        );
-                      })}
-                    </div>
-                  )
-                ) : draftSupplierLinks.length === 0 ? (
-                  <p className="text-xs text-slate-500">
-                    Los proveedores que vincules aquí se guardarán al crear la ficha.
-                  </p>
-                ) : (
-                  <div className="divide-y divide-slate-100 border border-slate-200 rounded-xl bg-white max-h-28 overflow-y-auto">
-                    {draftSupplierLinks.map((link) => {
-                      const sup = dataset.suppliers.find((s) => s.id === link.supplierId);
-                      const netCost = Number(
-                        (link.purchasePrice * (1 - (link.discountPct || 0) / 100)).toFixed(2)
+
+                          <div className="grid grid-cols-2 gap-1 p-0.5 bg-slate-200/70 rounded-lg">
+                            <button
+                              type="button"
+                              onClick={() => setCodeCarouselIndex(0)}
+                              className={`py-1 text-[11px] font-medium rounded-md transition-colors ${
+                                activeCarouselSlide === 0
+                                  ? 'bg-white text-slate-900 shadow-sm'
+                                  : 'text-slate-600 hover:text-slate-900'
+                              }`}
+                            >
+                              1 · EAN-13 {form.ean13?.trim() ? '✓' : ''}
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => setCodeCarouselIndex(1)}
+                              className={`py-1 text-[11px] font-medium rounded-md transition-colors ${
+                                activeCarouselSlide === 1
+                                  ? 'bg-white text-slate-900 shadow-sm'
+                                  : 'text-slate-600 hover:text-slate-900'
+                              }`}
+                            >
+                              2 · SKU (Code 128) {form.sku?.trim() ? '✓' : ''}
+                            </button>
+                          </div>
+
+                          {carouselValue.trim() ? (
+                            <BarcodeDisplay
+                              value={carouselValue}
+                              label={form.name || tr('Producto sin título', 'Untitled product')}
+                              sku={form.sku}
+                              priceLabel={formatCurrency(form.salePrice, form.currency)}
+                              isTestBarcode={activeCarouselSlide === 0 ? form.isTestBarcode : false}
+                            />
+                          ) : (
+                            <div className="border border-dashed border-slate-300 bg-white rounded-lg p-5 text-center space-y-2">
+                              <p className="text-xs text-slate-500">
+                                {activeCarouselSlide === 0
+                                  ? tr(
+                                      'Aún no has generado o introducido el código EAN-13.',
+                                      'You have not generated or entered an EAN-13 code yet.'
+                                    )
+                                  : tr(
+                                      'Aún no has generado el SKU interno desde tu clasificación.',
+                                      'You have not generated the internal SKU from your classification yet.'
+                                    )}
+                              </p>
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  activeCarouselSlide === 0 ? handleGenerateLegalEan13() : handleGenerateSku()
+                                }
+                                className="px-3 py-1.5 text-xs font-medium text-white bg-slate-900 hover:bg-slate-800 rounded-md"
+                              >
+                                {activeCarouselSlide === 0
+                                  ? tr('Generar EAN-13 ahora', 'Generate EAN-13 now')
+                                  : tr('Generar SKU ahora', 'Generate SKU now')}
+                              </button>
+                            </div>
+                          )}
+                        </div>
                       );
+
+                      const supplierLinkingBlock = (
+                        <div className="space-y-2.5">
+                          <div className="p-3 bg-slate-50 border border-slate-200 rounded-xl space-y-2.5">
+                            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                              <div className="sm:col-span-2">
+                                <label className="block text-[11px] font-medium text-slate-700 mb-1">
+                                  {tr('Proveedor al que se compra *', 'Purchasing supplier *')}
+                                </label>
+                                <SearchableCreatableSelect
+                                  compact
+                                  value={inlineSupForm.supplierId}
+                                  onChange={(val) => setInlineSupForm({ ...inlineSupForm, supplierId: val })}
+                                  options={dataset.suppliers.map((s) => ({
+                                    value: s.id,
+                                    label: s.tradeName,
+                                    sublabel: `${s.supplierCode || tr('Sin cód.', 'No code')} · ${translateCatalogOption(s.paymentTerms || '30 días', lang)}`,
+                                  }))}
+                                  placeholder={tr('Buscar proveedor o crear nuevo...', 'Search or create supplier...')}
+                                  searchPlaceholder={tr('Escribe nombre del proveedor...', 'Type supplier name...')}
+                                  createLabel={tr('Crear proveedor', 'Create supplier')}
+                                  onCreateNew={handleQuickCreateSupplier}
+                                />
+                              </div>
+                              <div>
+                                <label className="block text-[11px] font-medium text-slate-700 mb-1">
+                                  {tr('Ref. en proveedor', 'Supplier ref.')}
+                                </label>
+                                <input
+                                  type="text"
+                                  placeholder={tr('Ej. PROV-882', 'e.g. SUP-882')}
+                                  value={inlineSupForm.supplierRef}
+                                  onChange={(e) => setInlineSupForm({ ...inlineSupForm, supplierRef: e.target.value })}
+                                  className="w-full px-2.5 py-1 text-xs border border-slate-300 rounded-lg bg-white font-mono"
+                                />
+                              </div>
+                              <div className="grid grid-cols-3 gap-1.5">
+                                <div>
+                                  <label className="block text-[11px] font-medium text-slate-700 mb-1">
+                                    {tr('Coste (€)', 'Cost (€)')}
+                                  </label>
+                                  <input
+                                    type="number"
+                                    step="0.01"
+                                    min="0"
+                                    value={inlineSupForm.purchasePrice}
+                                    onChange={(e) =>
+                                      setInlineSupForm({ ...inlineSupForm, purchasePrice: Number(e.target.value) })
+                                    }
+                                    className="w-full px-2 py-1 text-xs border border-slate-300 rounded-lg bg-white font-mono"
+                                  />
+                                </div>
+                                <div>
+                                  <label className="block text-[11px] font-medium text-slate-700 mb-1">
+                                    {tr('Dto. %', 'Disc. %')}
+                                  </label>
+                                  <input
+                                    type="number"
+                                    step="0.5"
+                                    min="0"
+                                    value={inlineSupForm.discountPct}
+                                    onChange={(e) =>
+                                      setInlineSupForm({ ...inlineSupForm, discountPct: Number(e.target.value) })
+                                    }
+                                    className="w-full px-2 py-1 text-xs border border-slate-300 rounded-lg bg-white font-mono"
+                                  />
+                                </div>
+                                <div>
+                                  <label className="block text-[11px] font-medium text-slate-700 mb-1">
+                                    {tr('Días', 'Days')}
+                                  </label>
+                                  <input
+                                    type="number"
+                                    min="0"
+                                    value={inlineSupForm.deliveryDays}
+                                    onChange={(e) =>
+                                      setInlineSupForm({ ...inlineSupForm, deliveryDays: Number(e.target.value) })
+                                    }
+                                    className="w-full px-2 py-1 text-xs border border-slate-300 rounded-lg bg-white font-mono"
+                                  />
+                                </div>
+                              </div>
+                            </div>
+                            <div className="flex flex-wrap items-center justify-between gap-2">
+                              <label className="inline-flex items-center gap-1.5 text-xs text-slate-700">
+                                <input
+                                  type="checkbox"
+                                  checked={inlineSupForm.isPrimary}
+                                  onChange={(e) => setInlineSupForm({ ...inlineSupForm, isPrimary: e.target.checked })}
+                                />
+                                {tr('Proveedor principal', 'Primary supplier')}
+                              </label>
+                              <button
+                                type="button"
+                                disabled={!inlineSupForm.supplierId || savingSupLink}
+                                onClick={() => void handleAddInlineSupplierLink()}
+                                className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-white bg-slate-900 hover:bg-slate-800 rounded-lg disabled:opacity-50"
+                              >
+                                <Link2 className="w-3.5 h-3.5" />
+                                {savingSupLink
+                                  ? tr('Vinculando...', 'Linking...')
+                                  : tr('Vincular al producto', 'Link to product')}
+                              </button>
+                            </div>
+                          </div>
+
+                          {editingProduct ? (
+                            linkedSuppliersForEditing.length === 0 ? (
+                              <p className="text-xs text-slate-500">
+                                {tr(
+                                  'Aún no hay proveedores vinculados. Usa el buscador superior para añadir uno.',
+                                  'No suppliers linked yet. Use the search box above to add one.'
+                                )}
+                              </p>
+                            ) : (
+                              <div className="divide-y divide-slate-100 border border-slate-200 rounded-xl bg-white max-h-28 overflow-y-auto">
+                                {linkedSuppliersForEditing.map((link) => {
+                                  const netCost = Number(
+                                    (link.purchasePrice * (1 - (link.discountPct || 0) / 100)).toFixed(2)
+                                  );
+                                  return (
+                                    <div key={link.id} className="p-2.5 flex items-center justify-between gap-3 text-xs">
+                                      <div className="min-w-0">
+                                        <p className="font-semibold text-slate-900 truncate">
+                                          {link.supplier?.tradeName || tr('Proveedor', 'Supplier')}{' '}
+                                          {link.isPrimary ? `· ${tr('Principal', 'Primary')}` : ''}
+                                        </p>
+                                        <p className="text-slate-500 font-mono text-[11px]">
+                                          {tr('Ref', 'Ref')}: {link.supplierRef || '—'} · {tr('Dto', 'Disc')}:{' '}
+                                          {link.discountPct || 0}% · {link.deliveryDays ?? '—'} {tr('días', 'days')}
+                                        </p>
+                                      </div>
+                                      <div className="flex items-center gap-2 shrink-0">
+                                        <div className="text-right">
+                                          <span className="font-mono font-semibold text-slate-900 tabular-nums block">
+                                            {formatCurrency(netCost, form.currency)}
+                                          </span>
+                                          <button
+                                            type="button"
+                                            onClick={() => setForm((prev) => ({ ...prev, costPrice: netCost }))}
+                                            className="text-[11px] text-blue-700 hover:underline"
+                                          >
+                                            {tr('Usar coste', 'Use cost')}
+                                          </button>
+                                        </div>
+                                        <button
+                                          type="button"
+                                          title={tr('Desvincular proveedor', 'Unlink supplier')}
+                                          onClick={async () => {
+                                            setFormError('');
+                                            try {
+                                              await deleteRecord(
+                                                'productSuppliers',
+                                                link.id,
+                                                tr('Relación producto-proveedor', 'Product-supplier link')
+                                              );
+                                              await onRefresh();
+                                            } catch (err) {
+                                              setFormError(formatActionError(err));
+                                            }
+                                          }}
+                                          className="p-1 text-slate-400 hover:text-rose-600"
+                                        >
+                                          <Trash2 className="w-3.5 h-3.5" />
+                                        </button>
+                                      </div>
+                                    </div>
+                                  );
+                                })}
+                              </div>
+                            )
+                          ) : draftSupplierLinks.length === 0 ? (
+                            <p className="text-xs text-slate-500">
+                              {tr(
+                                'Los proveedores que vincules aquí se guardarán al crear la ficha.',
+                                'Suppliers linked here will be saved when creating the product.'
+                              )}
+                            </p>
+                          ) : (
+                            <div className="divide-y divide-slate-100 border border-slate-200 rounded-xl bg-white max-h-28 overflow-y-auto">
+                              {draftSupplierLinks.map((link) => {
+                                const sup = dataset.suppliers.find((s) => s.id === link.supplierId);
+                                const netCost = Number(
+                                  (link.purchasePrice * (1 - (link.discountPct || 0) / 100)).toFixed(2)
+                                );
+                                return (
+                                  <div key={link.tempId} className="p-2.5 flex items-center justify-between gap-3 text-xs">
+                                    <div className="min-w-0">
+                                      <p className="font-semibold text-slate-900 truncate">
+                                        {sup?.tradeName || tr('Proveedor', 'Supplier')}{' '}
+                                        {link.isPrimary ? `· ${tr('Principal', 'Primary')}` : ''}
+                                      </p>
+                                      <p className="text-slate-500 font-mono text-[11px]">
+                                        {tr('Ref', 'Ref')}: {link.supplierRef || '—'} · {tr('Dto', 'Disc')}:{' '}
+                                        {link.discountPct}% · {link.deliveryDays} {tr('días', 'days')}
+                                      </p>
+                                    </div>
+                                    <div className="flex items-center gap-2 shrink-0">
+                                      <span className="font-mono font-semibold text-slate-900 tabular-nums">
+                                        {formatCurrency(netCost, form.currency)}
+                                      </span>
+                                      <button
+                                        type="button"
+                                        onClick={() =>
+                                          setDraftSupplierLinks((prev) =>
+                                            prev.filter((x) => x.tempId !== link.tempId)
+                                          )
+                                        }
+                                        className="p-1 text-slate-400 hover:text-rose-600"
+                                      >
+                                        <Trash2 className="w-3.5 h-3.5" />
+                                      </button>
+                                    </div>
+                                  </div>
+                                );
+                              })}
+                            </div>
+                          )}
+                        </div>
+                      );
+
                       return (
-                        <div key={link.tempId} className="p-2.5 flex items-center justify-between gap-3 text-xs">
-                          <div className="min-w-0">
-                            <p className="font-semibold text-slate-900 truncate">
-                              {sup?.tradeName || 'Proveedor'} {link.isPrimary ? '· Principal' : ''}
-                            </p>
-                            <p className="text-slate-500 font-mono text-[11px]">
-                              Ref: {link.supplierRef || '—'} · Dto: {link.discountPct}% · {link.deliveryDays} días
-                            </p>
+                        <div className="space-y-3">
+                          {/* Compact SKU & Internal Reference Identification Row */}
+                          <div className="p-3 bg-slate-50 border border-slate-200 rounded-xl space-y-2">
+                            <div className="flex flex-wrap items-center justify-between gap-2">
+                              <div className="text-xs text-slate-600">
+                                <span className="font-semibold text-slate-900">
+                                  {tr('Identificación interna (SKU y Ref.):', 'Internal ID (SKU & Ref.):')}
+                                </span>{' '}
+                                <span className="text-slate-500">
+                                  {[
+                                    form.categoryId ? catMap.get(form.categoryId)?.name : '',
+                                    form.familyId ? catMap.get(form.familyId)?.name : '',
+                                    form.lineId ? catMap.get(form.lineId)?.name : '',
+                                    form.brandId ? brandMap.get(form.brandId) : '',
+                                  ]
+                                    .filter(Boolean)
+                                    .join(' · ') || tr('Sin clasificación seleccionada', 'No classification selected')}
+                                </span>
+                              </div>
+                              <div className="flex items-center gap-2">
+                                <span className="text-[11px] font-mono text-slate-600 bg-white border border-slate-200 rounded px-2 py-0.5">
+                                  {dataset.workspace?.skuPattern || '{PREFIX}-{CAT}-{SEQ}'}
+                                </span>
+                                <button
+                                  type="button"
+                                  onClick={() => goToStep('identification')}
+                                  className="text-[11px] font-medium text-blue-700 hover:underline whitespace-nowrap"
+                                >
+                                  {isPurchased
+                                    ? tr('Modo: Comprado', 'Mode: Purchased')
+                                    : tr('Modo: Propio', 'Mode: Own')}{' '}
+                                  · {tr('Cambiar', 'Change')}
+                                </button>
+                              </div>
+                            </div>
+
+                            <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                              <div className="flex gap-1.5">
+                                <input
+                                  type="text"
+                                  value={form.sku || ''}
+                                  onChange={(e) => setForm({ ...form, sku: e.target.value })}
+                                  placeholder={tr(
+                                    'SKU estructurado (Ej. CLB-MOB-0001)',
+                                    'Structured SKU (e.g. CLB-MOB-0001)'
+                                  )}
+                                  className="flex-1 px-2.5 py-1.5 text-xs border border-slate-300 rounded-lg bg-white font-mono"
+                                />
+                                <button
+                                  type="button"
+                                  onClick={handleGenerateSku}
+                                  className="px-3 py-1.5 text-xs font-medium text-white bg-slate-900 hover:bg-slate-800 rounded-lg whitespace-nowrap"
+                                >
+                                  {tr('Generar SKU', 'Generate SKU')}
+                                </button>
+                              </div>
+
+                              <div className="flex gap-1.5">
+                                <input
+                                  type="text"
+                                  value={form.internalRef || ''}
+                                  onChange={(e) => setForm({ ...form, internalRef: e.target.value })}
+                                  placeholder={tr(
+                                    'Referencia interna (Ej. REF-26-0001)',
+                                    'Internal reference (e.g. REF-26-0001)'
+                                  )}
+                                  className="flex-1 px-2.5 py-1.5 text-xs border border-slate-300 rounded-lg bg-white font-mono"
+                                />
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    setForm((prev) => ({
+                                      ...prev,
+                                      internalRef: generateInternalRef(seqOrder),
+                                    }))
+                                  }
+                                  className="px-3 py-1.5 text-xs font-medium bg-white border border-slate-300 hover:bg-slate-100 rounded-lg whitespace-nowrap"
+                                >
+                                  {tr('Auto Ref.', 'Auto Ref.')}
+                                </button>
+                              </div>
+                            </div>
                           </div>
-                          <div className="flex items-center gap-2 shrink-0">
-                            <span className="font-mono font-semibold text-slate-900 tabular-nums">
-                              {formatCurrency(netCost, form.currency)}
-                            </span>
-                            <button
-                              type="button"
-                              onClick={() =>
-                                setDraftSupplierLinks((prev) => prev.filter((x) => x.tempId !== link.tempId))
-                              }
-                              className="p-1 text-slate-400 hover:text-rose-600"
-                            >
-                              <Trash2 className="w-3.5 h-3.5" />
-                            </button>
-                          </div>
+
+                          {isPurchased ? (
+                            <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-start">
+                              <div className="lg:col-span-7 space-y-2">
+                                {supplierLinkingBlock}
+                                <div className="p-2.5 bg-blue-50/50 border border-blue-200/80 rounded-lg space-y-2">
+                                  <div className="flex flex-wrap items-center justify-between gap-2">
+                                    <div className="flex-1 min-w-[200px] flex gap-1.5">
+                                      <input
+                                        type="text"
+                                        placeholder={tr(
+                                          'EAN-13 del proveedor (13 dígitos)',
+                                          'Supplier EAN-13 (13 digits)'
+                                        )}
+                                        value={form.ean13 || ''}
+                                        onChange={(e) => {
+                                          setForm({
+                                            ...form,
+                                            ean13: e.target.value,
+                                            isTestBarcode: false,
+                                          });
+                                        }}
+                                        className="flex-1 px-2.5 py-1.5 text-xs border border-slate-300 rounded-lg bg-white font-mono"
+                                      />
+                                      <button
+                                        type="button"
+                                        onClick={() => {
+                                          setScannerTarget('form_ean13');
+                                          setScannerOpen(true);
+                                        }}
+                                        className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-medium text-slate-700 bg-white border border-slate-300 hover:bg-slate-100 rounded-lg whitespace-nowrap"
+                                      >
+                                        <Camera className="w-3.5 h-3.5" />
+                                        {tr('Escanear', 'Scan')}
+                                      </button>
+                                    </div>
+                                    <button
+                                      type="button"
+                                      onClick={() => handleGenerateLegalEan13()}
+                                      className="text-[11px] font-medium text-blue-700 hover:underline whitespace-nowrap"
+                                    >
+                                      {tr(
+                                        `Sin EAN → Generar GTIN-13 (${eanCountryPrefix}…)`,
+                                        `No EAN → Generate GTIN-13 (${eanCountryPrefix}…)`
+                                      )}
+                                    </button>
+                                  </div>
+                                  {eanCheck && (
+                                    <p className={`text-[11px] ${eanCheck.valid ? 'text-emerald-700' : 'text-rose-600'}`}>
+                                      {eanCheck.valid
+                                        ? `${tr('EAN-13 (GTIN-13) válido', 'Valid EAN-13 (GTIN-13)')}${eanCheck.gs1Country ? ` · GS1 ${eanCheck.gs1Country}` : ''} · ${tr('Dígito de control correcto.', 'Check digit valid.')}`
+                                        : eanCheck.reason}
+                                    </p>
+                                  )}
+                                </div>
+                              </div>
+                              <div className="lg:col-span-5">{codeCarouselPanel}</div>
+                            </div>
+                          ) : (
+                            <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-start">
+                              <div className="lg:col-span-6 space-y-3">
+                                <div className="p-3.5 bg-white border border-slate-200 rounded-xl space-y-2.5">
+                                  <div className="flex items-center justify-between gap-2">
+                                    <span className="text-xs font-semibold text-slate-900">
+                                      {tr('EAN-13 (GTIN-13) estándar GS1', 'GS1 standard EAN-13 (GTIN-13)')}
+                                      <FieldHint
+                                        title={tr(
+                                          'Estructura oficial EAN-13 (13 dígitos)',
+                                          'Official EAN-13 structure (13 digits)'
+                                        )}
+                                        explanation={tr(
+                                          '1) Prefijo GS1 de país (en España 840, empieza por 84). 2) Código de empresa (4 dígitos de marca o fabricante). 3) Código de producto (5 dígitos: categoría + orden de referencia). 4) Dígito de control (Módulo 10).',
+                                          '1) GS1 country prefix (Spain 840, starts with 84). 2) Company code (4 digits for brand/manufacturer). 3) Product code (5 digits: category + reference sequence). 4) Check digit (Modulo 10).'
+                                        )}
+                                        example={formulaPreview.code}
+                                      />
+                                    </span>
+                                    <span className="text-[11px] font-mono text-slate-500">
+                                      {tr('13 dígitos', '13 digits')}
+                                    </span>
+                                  </div>
+
+                                  <div className="grid grid-cols-1 sm:grid-cols-12 gap-2">
+                                    <div className="sm:col-span-7">
+                                      <label className="block text-[10px] font-medium text-slate-500 mb-0.5">
+                                        {tr('Prefijo GS1 (país)', 'GS1 prefix (country)')}
+                                      </label>
+                                      <select
+                                        value={eanCountryPrefix}
+                                        onChange={(e) => {
+                                          setEanPrefixManual(true);
+                                          setEanCountryPrefix(e.target.value);
+                                        }}
+                                        className="w-full px-2 py-1 text-[11px] border border-slate-300 rounded-md bg-slate-50 font-mono"
+                                      >
+                                        {GS1_COUNTRY_PREFIXES.map((c) => {
+                                          const cName = lang === 'en' ? c.countryEn || c.country : c.country;
+                                          const rLabel = lang === 'en' ? c.rangeLabelEn || c.rangeLabel : c.rangeLabel;
+                                          return (
+                                            <option key={c.prefix} value={c.prefix}>
+                                              {c.prefix} · {cName} ({rLabel.split(' ')[0]})
+                                            </option>
+                                          );
+                                        })}
+                                      </select>
+                                    </div>
+                                    <div className="sm:col-span-5">
+                                      <label className="block text-[10px] font-medium text-slate-500 mb-0.5">
+                                        {tr('Cód. empresa (4 díg.)', 'Company code (4 dig.)')}
+                                      </label>
+                                      <input
+                                        type="text"
+                                        maxLength={4}
+                                        inputMode="numeric"
+                                        value={eanCompanyCode}
+                                        onChange={(e) =>
+                                          setEanCompanyCode(e.target.value.replace(/\D/g, '').slice(0, 4))
+                                        }
+                                        placeholder={`Auto: ${deriveGs1CompanyCode(companySeed)}`}
+                                        className="w-full px-2 py-1 text-[11px] border border-slate-300 rounded-md bg-slate-50 font-mono"
+                                      />
+                                    </div>
+                                  </div>
+
+                                  <div className="flex flex-wrap gap-1.5">
+                                    <input
+                                      type="text"
+                                      placeholder={`${tr('Ej.', 'e.g.')} ${formulaPreview.code}`}
+                                      value={form.ean13 || ''}
+                                      onChange={(e) => {
+                                        setForm({
+                                          ...form,
+                                          ean13: e.target.value,
+                                          isTestBarcode: false,
+                                        });
+                                      }}
+                                      className="flex-1 min-w-[160px] px-2.5 py-1.5 text-xs border border-slate-300 rounded-lg bg-white font-mono"
+                                    />
+                                    <button
+                                      type="button"
+                                      onClick={() => handleGenerateLegalEan13()}
+                                      className="px-3 py-1.5 text-xs font-medium text-white bg-slate-900 hover:bg-slate-800 rounded-lg whitespace-nowrap"
+                                    >
+                                      {tr('Generar EAN-13', 'Generate EAN-13')}
+                                    </button>
+                                    <button
+                                      type="button"
+                                      onClick={() => {
+                                        setScannerTarget('form_ean13');
+                                        setScannerOpen(true);
+                                      }}
+                                      className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-medium text-slate-700 bg-slate-100 hover:bg-slate-200 rounded-lg whitespace-nowrap"
+                                    >
+                                      <Camera className="w-3.5 h-3.5" />
+                                      {tr('Escanear', 'Scan')}
+                                    </button>
+                                  </div>
+
+                                  {/* 4-Part Official GS1 Formula Breakdown Strip */}
+                                  <div className="p-2 bg-slate-50 border border-slate-200 rounded-lg text-[11px] font-mono text-slate-700 flex flex-wrap items-center gap-x-2 gap-y-1">
+                                    <span>
+                                      <strong className="text-slate-900">{formulaPreview.parts.gs1Prefix}</strong>{' '}
+                                      {tr('País GS1', 'GS1 Country')}
+                                    </span>
+                                    <span className="text-slate-400">·</span>
+                                    <span>
+                                      <strong className="text-slate-900">{formulaPreview.parts.companyCode}</strong>{' '}
+                                      {tr('Empresa', 'Company')}
+                                    </span>
+                                    <span className="text-slate-400">·</span>
+                                    <span>
+                                      <strong className="text-slate-900">{formulaPreview.parts.productCode}</strong>{' '}
+                                      {tr('Producto', 'Product')}
+                                    </span>
+                                    <span className="text-slate-400">·</span>
+                                    <span>
+                                      <strong className="text-blue-700">{formulaPreview.parts.checkDigit}</strong>{' '}
+                                      {tr('Control', 'Check')}
+                                    </span>
+                                  </div>
+
+                                  {eanCheck && (
+                                    <p className={`text-[11px] ${eanCheck.valid ? 'text-emerald-700' : 'text-rose-600'}`}>
+                                      {eanCheck.valid
+                                        ? `${tr('EAN-13 (GTIN-13) válido', 'Valid EAN-13 (GTIN-13)')}${eanCheck.gs1Country ? ` · GS1 ${eanCheck.gs1Country}` : ''} · ${tr('Dígito de control Módulo 10 correcto.', 'Modulo 10 check digit valid.')}`
+                                        : eanCheck.reason}
+                                    </p>
+                                  )}
+                                </div>
+
+                                <details className="border border-slate-200 rounded-xl bg-white p-3">
+                                  <summary className="text-xs font-medium text-slate-700 cursor-pointer select-none">
+                                    {tr(
+                                      '¿Subcontratas algún componente? Vincular proveedor opcional',
+                                      'Outsource any component? Link optional supplier'
+                                    )}
+                                  </summary>
+                                  <div className="pt-3">{supplierLinkingBlock}</div>
+                                </details>
+                              </div>
+                              <div className="lg:col-span-6">{codeCarouselPanel}</div>
+                            </div>
+                          )}
                         </div>
                       );
-                    })}
-                  </div>
-                )}
-              </div>
-            );
-
-            return (
-              <div className="space-y-3">
-                {/* Compact SKU & Internal Reference Identification Row */}
-                <div className="p-3 bg-slate-50 border border-slate-200 rounded-xl space-y-2">
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <div className="text-xs text-slate-600">
-                      <span className="font-semibold text-slate-900">Identificación interna (SKU y Ref.):</span>{' '}
-                      <span className="text-slate-500">
-                        {[
-                          form.categoryId ? catMap.get(form.categoryId)?.name : '',
-                          form.familyId ? catMap.get(form.familyId)?.name : '',
-                          form.lineId ? catMap.get(form.lineId)?.name : '',
-                          form.brandId ? brandMap.get(form.brandId) : '',
-                        ]
-                          .filter(Boolean)
-                          .join(' · ') || 'Sin clasificación seleccionada'}
-                      </span>
-                    </div>
-                    <div className="flex items-center gap-2">
-                      <span className="text-[11px] font-mono text-slate-600 bg-white border border-slate-200 rounded px-2 py-0.5">
-                        {dataset.workspace?.skuPattern || '{PREFIX}-{CAT}-{SEQ}'}
-                      </span>
-                      <button
-                        type="button"
-                        onClick={() => goToStep('identification')}
-                        className="text-[11px] font-medium text-blue-700 hover:underline whitespace-nowrap"
-                      >
-                        {isPurchased ? 'Modo: Comprado' : 'Modo: Propio'} · Cambiar
-                      </button>
-                    </div>
-                  </div>
-
-                  <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-                    <div className="flex gap-1.5">
-                      <input
-                        type="text"
-                        value={form.sku || ''}
-                        onChange={(e) => setForm({ ...form, sku: e.target.value })}
-                        placeholder="SKU estructurado (Ej. CLB-MOB-0001)"
-                        className="flex-1 px-2.5 py-1.5 text-xs border border-slate-300 rounded-lg bg-white font-mono"
-                      />
-                      <button
-                        type="button"
-                        onClick={handleGenerateSku}
-                        className="px-3 py-1.5 text-xs font-medium text-white bg-slate-900 hover:bg-slate-800 rounded-lg whitespace-nowrap"
-                      >
-                        Generar SKU
-                      </button>
-                    </div>
-
-                    <div className="flex gap-1.5">
-                      <input
-                        type="text"
-                        value={form.internalRef || ''}
-                        onChange={(e) => setForm({ ...form, internalRef: e.target.value })}
-                        placeholder="Referencia interna (Ej. REF-26-0001)"
-                        className="flex-1 px-2.5 py-1.5 text-xs border border-slate-300 rounded-lg bg-white font-mono"
-                      />
-                      <button
-                        type="button"
-                        onClick={() =>
-                          setForm((prev) => ({
-                            ...prev,
-                            internalRef: generateInternalRef(seqOrder),
-                          }))
-                        }
-                        className="px-3 py-1.5 text-xs font-medium bg-white border border-slate-300 hover:bg-slate-100 rounded-lg whitespace-nowrap"
-                      >
-                        Auto Ref.
-                      </button>
-                    </div>
-                  </div>
-                </div>
-
-                {isPurchased ? (
-                  <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-start">
-                    <div className="lg:col-span-7 space-y-2">
-                      {supplierLinkingBlock}
-                      <div className="p-2.5 bg-blue-50/50 border border-blue-200/80 rounded-lg space-y-2">
-                        <div className="flex flex-wrap items-center justify-between gap-2">
-                          <div className="flex-1 min-w-[200px] flex gap-1.5">
-                            <input
-                              type="text"
-                              placeholder="EAN-13 del proveedor (13 dígitos)"
-                              value={form.ean13 || ''}
-                              onChange={(e) => {
-                                setForm({
-                                  ...form,
-                                  ean13: e.target.value,
-                                  isTestBarcode: false,
-                                });
-                              }}
-                              className="flex-1 px-2.5 py-1.5 text-xs border border-slate-300 rounded-lg bg-white font-mono"
-                            />
-                            <button
-                              type="button"
-                              onClick={() => {
-                                setScannerTarget('form_ean13');
-                                setScannerOpen(true);
-                              }}
-                              className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-medium text-slate-700 bg-white border border-slate-300 hover:bg-slate-100 rounded-lg whitespace-nowrap"
-                            >
-                              <Camera className="w-3.5 h-3.5" />
-                              Escanear
-                            </button>
-                          </div>
-                          <button
-                            type="button"
-                            onClick={() => handleGenerateLegalEan13()}
-                            className="text-[11px] font-medium text-blue-700 hover:underline whitespace-nowrap"
-                          >
-                            Sin EAN → Generar GTIN-13 ({eanCountryPrefix}…)
-                          </button>
-                        </div>
-                        {eanCheck && (
-                          <p className={`text-[11px] ${eanCheck.valid ? 'text-emerald-700' : 'text-rose-600'}`}>
-                            {eanCheck.valid
-                              ? `EAN-13 (GTIN-13) válido${eanCheck.gs1Country ? ` · GS1 ${eanCheck.gs1Country}` : ''} · Dígito de control correcto.`
-                              : eanCheck.reason}
-                          </p>
-                        )}
-                      </div>
-                    </div>
-                    <div className="lg:col-span-5">{codeCarouselPanel}</div>
-                  </div>
-                ) : (
-                  <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-start">
-                    <div className="lg:col-span-6 space-y-3">
-                      <div className="p-3.5 bg-white border border-slate-200 rounded-xl space-y-2.5">
-                        <div className="flex items-center justify-between gap-2">
-                          <span className="text-xs font-semibold text-slate-900">
-                            EAN-13 (GTIN-13) estándar GS1
-                            <FieldHint
-                              title="Estructura oficial EAN-13 (13 dígitos)"
-                              explanation="1) Prefijo GS1 de país (en España 840, empieza por 84). 2) Código de empresa (4 dígitos de marca o fabricante). 3) Código de producto (5 dígitos: categoría + orden de referencia). 4) Dígito de control (Módulo 10)."
-                              example={formulaPreview.code}
-                            />
-                          </span>
-                          <span className="text-[11px] font-mono text-slate-500">13 dígitos</span>
-                        </div>
-
-                        <div className="grid grid-cols-1 sm:grid-cols-12 gap-2">
-                          <div className="sm:col-span-7">
-                            <label className="block text-[10px] font-medium text-slate-500 mb-0.5">
-                              Prefijo GS1 (país)
-                            </label>
-                            <select
-                              value={eanCountryPrefix}
-                              onChange={(e) => {
-                                setEanPrefixManual(true);
-                                setEanCountryPrefix(e.target.value);
-                              }}
-                              className="w-full px-2 py-1 text-[11px] border border-slate-300 rounded-md bg-slate-50 font-mono"
-                            >
-                              {GS1_COUNTRY_PREFIXES.map((c) => (
-                                <option key={c.prefix} value={c.prefix}>
-                                  {c.prefix} · {c.country} ({c.rangeLabel.split(' ')[0]})
-                                </option>
-                              ))}
-                            </select>
-                          </div>
-                          <div className="sm:col-span-5">
-                            <label className="block text-[10px] font-medium text-slate-500 mb-0.5">
-                              Cód. empresa (4 díg.)
-                            </label>
-                            <input
-                              type="text"
-                              maxLength={4}
-                              inputMode="numeric"
-                              value={eanCompanyCode}
-                              onChange={(e) => setEanCompanyCode(e.target.value.replace(/\D/g, '').slice(0, 4))}
-                              placeholder={`Auto: ${deriveGs1CompanyCode(companySeed)}`}
-                              className="w-full px-2 py-1 text-[11px] border border-slate-300 rounded-md bg-slate-50 font-mono"
-                            />
-                          </div>
-                        </div>
-
-                        <div className="flex flex-wrap gap-1.5">
-                          <input
-                            type="text"
-                            placeholder={`Ej. ${formulaPreview.code}`}
-                            value={form.ean13 || ''}
-                            onChange={(e) => {
-                              setForm({
-                                ...form,
-                                ean13: e.target.value,
-                                isTestBarcode: false,
-                              });
-                            }}
-                            className="flex-1 min-w-[160px] px-2.5 py-1.5 text-xs border border-slate-300 rounded-lg bg-white font-mono"
-                          />
-                          <button
-                            type="button"
-                            onClick={() => handleGenerateLegalEan13()}
-                            className="px-3 py-1.5 text-xs font-medium text-white bg-slate-900 hover:bg-slate-800 rounded-lg whitespace-nowrap"
-                          >
-                            Generar EAN-13
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => {
-                              setScannerTarget('form_ean13');
-                              setScannerOpen(true);
-                            }}
-                            className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-medium text-slate-700 bg-slate-100 hover:bg-slate-200 rounded-lg whitespace-nowrap"
-                          >
-                            <Camera className="w-3.5 h-3.5" />
-                            Escanear
-                          </button>
-                        </div>
-
-                        {/* 4-Part Official GS1 Formula Breakdown Strip */}
-                        <div className="p-2 bg-slate-50 border border-slate-200 rounded-lg text-[11px] font-mono text-slate-700 flex flex-wrap items-center gap-x-2 gap-y-1">
-                          <span>
-                            <strong className="text-slate-900">{formulaPreview.parts.gs1Prefix}</strong> País GS1
-                          </span>
-                          <span className="text-slate-400">·</span>
-                          <span>
-                            <strong className="text-slate-900">{formulaPreview.parts.companyCode}</strong> Empresa
-                          </span>
-                          <span className="text-slate-400">·</span>
-                          <span>
-                            <strong className="text-slate-900">{formulaPreview.parts.productCode}</strong> Producto
-                          </span>
-                          <span className="text-slate-400">·</span>
-                          <span>
-                            <strong className="text-blue-700">{formulaPreview.parts.checkDigit}</strong> Control
-                          </span>
-                        </div>
-
-                        {eanCheck && (
-                          <p className={`text-[11px] ${eanCheck.valid ? 'text-emerald-700' : 'text-rose-600'}`}>
-                            {eanCheck.valid
-                              ? `EAN-13 (GTIN-13) válido${eanCheck.gs1Country ? ` · GS1 ${eanCheck.gs1Country}` : ''} · Dígito de control Módulo 10 correcto.`
-                              : eanCheck.reason}
-                          </p>
-                        )}
-                      </div>
-
-                      <details className="border border-slate-200 rounded-xl bg-white p-3">
-                        <summary className="text-xs font-medium text-slate-700 cursor-pointer select-none">
-                          ¿Subcontratas algún componente? Vincular proveedor opcional
-                        </summary>
-                        <div className="pt-3">{supplierLinkingBlock}</div>
-                      </details>
-                    </div>
-                    <div className="lg:col-span-6">{codeCarouselPanel}</div>
-                  </div>
-                )}
-              </div>
-            );
-          })()}
+                    })()}
                   </div>
                 </div>
 
@@ -2944,7 +3386,7 @@ export const ProductsView: React.FC<ProductsViewProps> = ({
                         onClick={() => goToStep(nextStep.id)}
                         className="px-3 py-1.5 text-xs font-medium text-blue-700 bg-blue-50 hover:bg-blue-100 border border-blue-200 rounded-lg whitespace-nowrap"
                       >
-                        Siguiente: {nextStep.label} →
+                        {tr('Siguiente', 'Next')}: {nextStep.label} →
                       </button>
                     )}
                   </div>
@@ -2955,7 +3397,10 @@ export const ProductsView: React.FC<ProductsViewProps> = ({
                         onClick={() => goToStep(nextUnvisitedStep.id)}
                         className="text-[11px] text-amber-800 bg-amber-50 hover:bg-amber-100 border border-amber-200 px-2.5 py-1 rounded-lg font-medium whitespace-nowrap"
                       >
-                        Faltan {remainingStepsCount} {remainingStepsCount === 1 ? 'paso' : 'pasos'} · Ir a {nextUnvisitedStep.num}. {nextUnvisitedStep.label} →
+                        {tr(
+                          `Faltan ${remainingStepsCount} ${remainingStepsCount === 1 ? 'paso' : 'pasos'} · Ir a ${nextUnvisitedStep.num}. ${nextUnvisitedStep.label} →`,
+                          `${remainingStepsCount} ${remainingStepsCount === 1 ? 'step' : 'steps'} left · Go to ${nextUnvisitedStep.num}. ${nextUnvisitedStep.label} →`
+                        )}
                       </button>
                     )}
                     <button
@@ -2963,15 +3408,22 @@ export const ProductsView: React.FC<ProductsViewProps> = ({
                       onClick={() => setEditorOpen(false)}
                       className="px-3.5 py-1.5 text-xs font-medium text-slate-700 bg-slate-100 hover:bg-slate-200 rounded-lg"
                     >
-                      Cancelar
+                      {tr('Cancelar', 'Cancel')}
                     </button>
                     <button
                       type="submit"
                       disabled={saving || !allStepsVisited}
-                      title={!allStepsVisited ? 'Recorre todos los pasos del menú lateral para habilitar Guardar' : undefined}
+                      title={
+                        !allStepsVisited
+                          ? tr(
+                              'Recorre todos los pasos del menú lateral para habilitar Guardar',
+                              'Visit all sidebar steps to enable Save'
+                            )
+                          : undefined
+                      }
                       className="px-4 py-1.5 text-xs font-medium text-white bg-slate-900 hover:bg-slate-800 rounded-lg disabled:opacity-45 disabled:cursor-not-allowed"
                     >
-                      {saving ? 'Guardando...' : 'Guardar ficha'}
+                      {saving ? tr('Guardando...', 'Saving...') : tr('Guardar ficha', 'Save sheet')}
                     </button>
                   </div>
                 </div>
@@ -3005,12 +3457,14 @@ export const ProductsView: React.FC<ProductsViewProps> = ({
       <Modal
         open={skuConfigOpen}
         onClose={() => setSkuConfigOpen(false)}
-        title="Configurar estructura de SKU"
+        title={tr('Configurar estructura de SKU', 'Configure SKU structure')}
         size="md"
       >
         <form onSubmit={handleSaveSkuConfig} className="space-y-4">
           <div>
-            <label className="block text-xs font-medium text-slate-700 mb-1">Prefijo empresa</label>
+            <label className="block text-xs font-medium text-slate-700 mb-1">
+              {tr('Prefijo empresa', 'Company prefix')}
+            </label>
             <input
               type="text"
               value={skuPrefix}
@@ -3020,7 +3474,10 @@ export const ProductsView: React.FC<ProductsViewProps> = ({
           </div>
           <div>
             <label className="block text-xs font-medium text-slate-700 mb-1">
-              Plantilla SKU (tokens: {'{PREFIX}'}, {'{CAT}'}, {'{SUBCAT}'}, {'{FAM}'}, {'{LINE}'}, {'{BRAND}'}, {'{SEQ}'}, {'{RAND}'})
+              {tr(
+                'Plantilla SKU (tokens: {PREFIX}, {CAT}, {SUBCAT}, {FAM}, {LINE}, {BRAND}, {SEQ}, {RAND})',
+                'SKU template (tokens: {PREFIX}, {CAT}, {SUBCAT}, {FAM}, {LINE}, {BRAND}, {SEQ}, {RAND})'
+              )}
             </label>
             <input
               type="text"
@@ -3035,13 +3492,10 @@ export const ProductsView: React.FC<ProductsViewProps> = ({
               onClick={() => setSkuConfigOpen(false)}
               className="px-4 py-2 text-sm font-medium text-slate-700 bg-slate-100 rounded-lg"
             >
-              Cancelar
+              {tr('Cancelar', 'Cancel')}
             </button>
-            <button
-              type="submit"
-              className="px-4 py-2 text-sm font-medium text-white bg-slate-900 rounded-lg"
-            >
-              Guardar configuración
+            <button type="submit" className="px-4 py-2 text-sm font-medium text-white bg-slate-900 rounded-lg">
+              {tr('Guardar configuración', 'Save configuration')}
             </button>
           </div>
         </form>
@@ -3051,32 +3505,36 @@ export const ProductsView: React.FC<ProductsViewProps> = ({
       <Modal
         open={bulkOpen}
         onClose={() => setBulkOpen(false)}
-        title={`Edición simultánea (${selectedIds.size} productos)`}
+        title={`${tr('Edición simultánea', 'Bulk edit')} (${selectedIds.size} ${tr('productos', 'products')})`}
         size="md"
       >
         <div className="space-y-4">
           <div>
-            <label className="block text-xs font-medium text-slate-700 mb-1">Cambiar estado</label>
+            <label className="block text-xs font-medium text-slate-700 mb-1">
+              {tr('Cambiar estado', 'Change status')}
+            </label>
             <select
               value={bulkStatus}
               onChange={(e) => setBulkStatus(e.target.value as '' | ProductStatus)}
               className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg"
             >
-              <option value="">Mantener actual</option>
-              <option value="active">Activo</option>
-              <option value="inactive">Inactivo</option>
-              <option value="discontinued">Descatalogado</option>
-              <option value="archived">Archivado</option>
+              <option value="">{tr('Mantener actual', 'Keep current')}</option>
+              <option value="active">{tr('Activo', 'Active')}</option>
+              <option value="inactive">{tr('Inactivo', 'Inactive')}</option>
+              <option value="discontinued">{tr('Descatalogado', 'Discontinued')}</option>
+              <option value="archived">{tr('Archivado', 'Archived')}</option>
             </select>
           </div>
           <div>
-            <label className="block text-xs font-medium text-slate-700 mb-1">Reasignar categoría</label>
+            <label className="block text-xs font-medium text-slate-700 mb-1">
+              {tr('Reasignar categoría', 'Reassign category')}
+            </label>
             <select
               value={bulkCategory}
               onChange={(e) => setBulkCategory(e.target.value)}
               className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg"
             >
-              <option value="">Mantener actual</option>
+              <option value="">{tr('Mantener actual', 'Keep current')}</option>
               {dataset.categories
                 .filter((c) => c.nodeType === 'category')
                 .map((c) => (
@@ -3088,14 +3546,14 @@ export const ProductsView: React.FC<ProductsViewProps> = ({
           </div>
           <div>
             <label className="block text-xs font-medium text-slate-700 mb-1">
-              Ajustar precio de venta (% ej. +5 o -10)
+              {tr('Ajustar precio de venta (% ej. +5 o -10)', 'Adjust sale price (% e.g. +5 or -10)')}
             </label>
             <input
               type="number"
               step="0.5"
               value={bulkPriceDeltaPct}
               onChange={(e) => setBulkPriceDeltaPct(e.target.value)}
-              placeholder="Ej. 5 para subir un 5%"
+              placeholder={tr('Ej. 5 para subir un 5%', 'e.g. 5 to increase by 5%')}
               className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg font-mono"
             />
           </div>
@@ -3105,14 +3563,14 @@ export const ProductsView: React.FC<ProductsViewProps> = ({
               onClick={() => setBulkOpen(false)}
               className="px-4 py-2 text-sm font-medium text-slate-700 bg-slate-100 rounded-lg"
             >
-              Cancelar
+              {tr('Cancelar', 'Cancel')}
             </button>
             <button
               type="button"
               onClick={handleBulkSubmit}
               className="px-4 py-2 text-sm font-medium text-white bg-blue-700 rounded-lg hover:bg-blue-800"
             >
-              Aplicar cambios
+              {tr('Aplicar cambios', 'Apply changes')}
             </button>
           </div>
         </div>
@@ -3122,13 +3580,16 @@ export const ProductsView: React.FC<ProductsViewProps> = ({
       <Modal
         open={labelsOpen}
         onClose={() => setLabelsOpen(false)}
-        title="Etiquetas imprimibles de productos"
+        title={tr('Etiquetas imprimibles de productos', 'Printable product labels')}
         size="xl"
       >
         <div className="space-y-4">
           <div className="flex items-center justify-between no-print">
             <p className="text-xs text-slate-600">
-              Etiquetas listas para impresión comercial o descarga individual en PNG.
+              {tr(
+                'Etiquetas listas para impresión comercial o descarga individual en PNG.',
+                'Labels ready for commercial printing or individual PNG download.'
+              )}
             </p>
             <button
               type="button"
@@ -3136,7 +3597,7 @@ export const ProductsView: React.FC<ProductsViewProps> = ({
               className="inline-flex items-center gap-2 px-4 py-2 text-xs font-medium text-white bg-slate-900 rounded-lg"
             >
               <Printer className="w-3.5 h-3.5" />
-              Imprimir hoja de etiquetas
+              {tr('Imprimir hoja de etiquetas', 'Print label sheet')}
             </button>
           </div>
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">

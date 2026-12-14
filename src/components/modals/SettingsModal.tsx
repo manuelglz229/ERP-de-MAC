@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { Check, Database, RotateCcw, Save, Trash2 } from 'lucide-react';
+import { useI18n } from '../../i18n/I18nContext';
 import { hasDemoDatasetItems, saveWorkspaceConfig } from '../../services/catalogService';
 import type { CatalogDataset } from '../../types/catalog';
 import { Modal } from '../ui/Modal';
@@ -25,6 +26,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   onDeleteDemo,
   onResetAllLocal,
 }) => {
+  const { tr } = useI18n();
   const [companyName, setCompanyName] = useState('');
   const [skuPrefix, setSkuPrefix] = useState('CLB');
   const [skuPattern, setSkuPattern] = useState('{PREFIX}-{CAT}-{SEQ}');
@@ -42,7 +44,9 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
     if (!open) return;
     setCompanyName(
       dataset.workspace?.companyName ||
-        (storageMode === 'local' ? 'Mi Catálogo Local' : 'CatalogLab')
+        (storageMode === 'local'
+          ? tr('Mi Catálogo Local', 'My Local Catalog')
+          : 'CatalogLab')
     );
     setSkuPrefix(dataset.workspace?.skuPrefix || 'CLB');
     setSkuPattern(dataset.workspace?.skuPattern || '{PREFIX}-{CAT}-{SEQ}');
@@ -52,7 +56,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
     setFeedback('');
     setErrorMsg('');
     setConfirmWipe(false);
-  }, [open, dataset.workspace, storageMode]);
+  }, [open, dataset.workspace, storageMode, tr]);
 
   const hasDemo = hasDemoDatasetItems(dataset);
   const hasAnyData =
@@ -70,13 +74,14 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
     setErrorMsg('');
     setWsSavedMsg('');
     try {
+      const parsedVat = Number(defaultVat);
       await saveWorkspaceConfig(
         {
-          companyName: companyName.trim(),
-          skuPrefix: skuPrefix.trim().toUpperCase() || 'CLB',
-          skuPattern: skuPattern.trim() || '{PREFIX}-{CAT}-{SEQ}',
-          defaultCurrency: defaultCurrency.trim().toUpperCase() || 'EUR',
-          defaultVat: Number(defaultVat) || 21,
+          companyName: companyName.trim().slice(0, 160),
+          skuPrefix: (skuPrefix.trim().toUpperCase() || 'CLB').slice(0, 32),
+          skuPattern: (skuPattern.trim() || '{PREFIX}-{CAT}-{SEQ}').slice(0, 64),
+          defaultCurrency: (defaultCurrency.trim().toUpperCase() || 'EUR').slice(0, 8),
+          defaultVat: Number.isFinite(parsedVat) ? Math.max(0, Math.min(100, parsedVat)) : 21,
           contactEmail: dataset.workspace?.contactEmail,
           contactPhone: dataset.workspace?.contactPhone,
           address: dataset.workspace?.address,
@@ -84,10 +89,12 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
         Boolean(dataset.workspace)
       );
       await onRefresh();
-      setWsSavedMsg('Configuración guardada.');
+      setWsSavedMsg(tr('Configuración guardada.', 'Settings saved.'));
     } catch (err) {
       setErrorMsg(
-        err instanceof Error ? err.message : 'No se pudo guardar la configuración.'
+        err instanceof Error
+          ? err.message
+          : tr('No se pudo guardar la configuración.', 'Could not save settings.')
       );
     } finally {
       setSavingWs(false);
@@ -101,9 +108,13 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
     setConfirmWipe(false);
     try {
       await onSeedDemo();
-      setFeedback('Datos de prueba cargados correctamente.');
+      setFeedback(tr('Datos de prueba cargados correctamente.', 'Sample data loaded successfully.'));
     } catch (err) {
-      setErrorMsg(err instanceof Error ? err.message : 'Error al cargar datos de prueba.');
+      setErrorMsg(
+        err instanceof Error
+          ? err.message
+          : tr('Error al cargar datos de prueba.', 'Error loading sample data.')
+      );
     } finally {
       setBusyDemo(null);
     }
@@ -116,9 +127,18 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
     setConfirmWipe(false);
     try {
       await onDeleteDemo();
-      setFeedback('Datos de prueba eliminados. Los registros propios se mantienen.');
+      setFeedback(
+        tr(
+          'Datos de prueba eliminados. Los registros propios se mantienen.',
+          'Sample data deleted. Your own records have been kept.'
+        )
+      );
     } catch (err) {
-      setErrorMsg(err instanceof Error ? err.message : 'Error al eliminar los datos de prueba.');
+      setErrorMsg(
+        err instanceof Error
+          ? err.message
+          : tr('Error al eliminar los datos de prueba.', 'Error deleting sample data.')
+      );
     } finally {
       setBusyDemo(null);
     }
@@ -135,9 +155,18 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
     try {
       await onResetAllLocal();
       setConfirmWipe(false);
-      setFeedback('Entorno local vaciado por completo (0 registros).');
+      setFeedback(
+        tr(
+          'Entorno local vaciado por completo (0 registros).',
+          'Local workspace completely cleared (0 records).'
+        )
+      );
     } catch (err) {
-      setErrorMsg(err instanceof Error ? err.message : 'Error al vaciar el entorno local.');
+      setErrorMsg(
+        err instanceof Error
+          ? err.message
+          : tr('Error al vaciar el entorno local.', 'Error clearing local workspace.')
+      );
     } finally {
       setBusyDemo(null);
     }
@@ -147,11 +176,17 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
     <Modal
       open={open}
       onClose={onClose}
-      title="Configuración del entorno"
+      title={tr('Configuración del entorno', 'Workspace settings')}
       subtitle={
         storageMode === 'local'
-          ? 'Ajustes generales y datos de prueba en modo local'
-          : 'Ajustes generales y datos de prueba en la nube'
+          ? tr(
+              'Ajustes generales y datos de prueba en modo local',
+              'General settings and sample data in local mode'
+            )
+          : tr(
+              'Ajustes generales y datos de prueba en la nube',
+              'General settings and sample data in cloud mode'
+            )
       }
       size="lg"
     >
@@ -173,14 +208,18 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
           <div className="space-y-1">
             <div className="flex items-center justify-between gap-3">
               <h4 className="text-sm font-semibold text-slate-900">
-                Datos de prueba (Demostración y aula)
+                {tr('Datos de prueba (Demostración y aula)', 'Sample data (Demo & classroom)')}
               </h4>
               <span className="text-xs font-medium text-slate-600 tabular-nums">
-                {dataset.products.length} productos · {dataset.categories.length} categorías
+                {dataset.products.length} {tr('productos', 'products')} · {dataset.categories.length}{' '}
+                {tr('categorías', 'categories')}
               </span>
             </div>
             <p className="text-xs text-slate-600 leading-relaxed">
-              El modo local arranca vacío para que el alumnado construya el catálogo desde cero. Puedes cargar productos, marcas, proveedores y tarifas de prueba y eliminarlos después sin borrar lo que hayan creado.
+              {tr(
+                'El modo local arranca vacío para que el alumnado construya el catálogo desde cero. Puedes cargar productos, marcas, proveedores y tarifas de prueba y eliminarlos después sin borrar lo que hayan creado.',
+                'Local mode starts empty so students can build the catalog from scratch. You can load sample products, brands, suppliers, and price lists and delete them later without removing what students created.'
+              )}
             </p>
           </div>
 
@@ -192,7 +231,9 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
               className="inline-flex items-center gap-2 px-4 py-2 text-xs font-semibold text-white bg-slate-900 hover:bg-slate-800 rounded-lg transition-colors disabled:opacity-60"
             >
               <Database className="w-3.5 h-3.5" />
-              {busyDemo === 'seed' ? 'Cargando datos...' : 'Cargar datos de prueba'}
+              {busyDemo === 'seed'
+                ? tr('Cargando datos...', 'Loading data...')
+                : tr('Cargar datos de prueba', 'Load sample data')}
             </button>
 
             {hasDemo && (
@@ -203,7 +244,9 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                 className="inline-flex items-center gap-2 px-4 py-2 text-xs font-semibold text-rose-800 bg-rose-50 hover:bg-rose-100 border border-rose-200 rounded-lg transition-colors disabled:opacity-60"
               >
                 <Trash2 className="w-3.5 h-3.5" />
-                {busyDemo === 'delete' ? 'Eliminando...' : 'Eliminar datos de prueba'}
+                {busyDemo === 'delete'
+                  ? tr('Eliminando...', 'Deleting...')
+                  : tr('Eliminar datos de prueba', 'Delete sample data')}
               </button>
             )}
 
@@ -220,10 +263,10 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
               >
                 <RotateCcw className="w-3.5 h-3.5" />
                 {busyDemo === 'wipe'
-                  ? 'Vaciando...'
+                  ? tr('Vaciando...', 'Clearing...')
                   : confirmWipe
-                    ? 'Confirmar vaciado total (0 datos)'
-                    : 'Vaciar todo el entorno local'}
+                    ? tr('Confirmar vaciado total (0 datos)', 'Confirm full wipe (0 records)')
+                    : tr('Vaciar todo el entorno local', 'Clear all local data')}
               </button>
             )}
           </div>
@@ -236,7 +279,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
         >
           <div className="flex items-center justify-between gap-3">
             <h4 className="text-sm font-semibold text-slate-900">
-              Empresa y patrón de SKU
+              {tr('Empresa y patrón de SKU', 'Company & SKU pattern')}
             </h4>
             {wsSavedMsg && (
               <span className="text-xs font-medium text-emerald-700">{wsSavedMsg}</span>
@@ -246,7 +289,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
             <div className="sm:col-span-2">
               <label className="block text-xs font-medium text-slate-700 mb-1">
-                Nombre de la empresa o tienda
+                {tr('Nombre de la empresa o tienda', 'Company or store name')}
               </label>
               <input
                 type="text"
@@ -259,7 +302,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
 
             <div>
               <label className="block text-xs font-medium text-slate-700 mb-1">
-                Prefijo SKU
+                {tr('Prefijo SKU', 'SKU prefix')}
               </label>
               <input
                 type="text"
@@ -272,7 +315,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
 
             <div>
               <label className="block text-xs font-medium text-slate-700 mb-1">
-                Patrón SKU automático
+                {tr('Patrón SKU automático', 'Automatic SKU pattern')}
               </label>
               <input
                 type="text"
@@ -284,7 +327,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
 
             <div>
               <label className="block text-xs font-medium text-slate-700 mb-1">
-                Moneda por defecto
+                {tr('Moneda por defecto', 'Default currency')}
               </label>
               <select
                 value={defaultCurrency}
@@ -299,7 +342,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
 
             <div>
               <label className="block text-xs font-medium text-slate-700 mb-1">
-                IVA por defecto (%)
+                {tr('IVA por defecto (%)', 'Default VAT (%)')}
               </label>
               <input
                 type="number"
@@ -319,7 +362,9 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
               className="inline-flex items-center gap-2 px-4 py-2 text-xs font-semibold text-white bg-blue-700 hover:bg-blue-800 rounded-lg transition-colors disabled:opacity-60"
             >
               <Save className="w-3.5 h-3.5" />
-              {savingWs ? 'Guardando...' : 'Guardar configuración'}
+              {savingWs
+                ? tr('Guardando...', 'Saving...')
+                : tr('Guardar configuración', 'Save settings')}
             </button>
           </div>
         </form>

@@ -8,9 +8,11 @@ import {
   FolderTree,
   Plus,
   Trash2,
+  X,
 } from 'lucide-react';
 import { createRecord, deleteRecord, updateRecord } from '../../services/catalogService';
 import type { CatalogDataset, CategoryNode, CategoryNodeType, Product } from '../../types/catalog';
+import { useI18n } from '../../i18n/I18nContext';
 import { ModuleGuideBanner } from '../ui/DidacticComponents';
 import { Modal } from '../ui/Modal';
 import { SearchableCreatableSelect } from '../ui/SearchableCreatableSelect';
@@ -20,15 +22,8 @@ interface CategoriesViewProps {
   onRefresh: () => Promise<void>;
 }
 
-const NODE_LABELS: Record<CategoryNodeType, string> = {
-  category: 'Categoría principal',
-  subcategory: 'Subcategoría',
-  family: 'Familia',
-  subfamily: 'Subfamilia',
-  line: 'Línea de producto',
-};
-
 export const CategoriesView: React.FC<CategoriesViewProps> = ({ dataset, onRefresh }) => {
+  const { tr } = useI18n();
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [expanded, setExpanded] = useState<Set<string>>(() => new Set(dataset.categories.map((c) => c.id)));
   const [modalOpen, setModalOpen] = useState(false);
@@ -36,6 +31,15 @@ export const CategoriesView: React.FC<CategoriesViewProps> = ({ dataset, onRefre
   const [moveModalOpen, setMoveModalOpen] = useState(false);
   const [targetMoveCategoryId, setTargetMoveCategoryId] = useState('');
   const [selectedProductIds, setSelectedProductIds] = useState<Set<string>>(new Set());
+  const [actionError, setActionError] = useState('');
+
+  const NODE_LABELS: Record<CategoryNodeType, string> = {
+    category: tr('Categoría principal', 'Main Category'),
+    subcategory: tr('Subcategoría', 'Subcategory'),
+    family: tr('Familia', 'Family'),
+    subfamily: tr('Subfamilia', 'Subfamily'),
+    line: tr('Línea de producto', 'Product Line'),
+  };
 
   const [form, setForm] = useState<{
     name: string;
@@ -102,12 +106,14 @@ export const CategoriesView: React.FC<CategoriesViewProps> = ({ dataset, onRefre
   }, [selectedId, dataset.products, uncategorizedProducts]);
 
   const openCreate = (parentId = '', defaultType: CategoryNodeType = 'category') => {
+    setActionError('');
     setEditing(null);
     setForm({ name: '', nodeType: defaultType, parentId, code: '', description: '' });
     setModalOpen(true);
   };
 
   const openEdit = (node: CategoryNode) => {
+    setActionError('');
     setEditing(node);
     setForm({
       name: node.name,
@@ -121,34 +127,49 @@ export const CategoriesView: React.FC<CategoriesViewProps> = ({ dataset, onRefre
 
   const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!form.name.trim()) return;
+    const cleanName = form.name.trim().slice(0, 160);
+    if (!cleanName) return;
+    setActionError('');
+    const cleanParent = form.parentId.trim().slice(0, 128);
+    const cleanCode = form.code.trim().toUpperCase().slice(0, 48);
+    const cleanDesc = form.description.trim().slice(0, 1000);
     const payload = {
-      name: form.name.trim(),
+      name: cleanName,
       nodeType: form.nodeType,
-      ...(form.parentId ? { parentId: form.parentId } : {}),
-      ...(form.code.trim() ? { code: form.code.trim().toUpperCase() } : {}),
-      ...(form.description.trim() ? { description: form.description.trim() } : {}),
+      ...(cleanParent ? { parentId: cleanParent } : {}),
+      ...(cleanCode ? { code: cleanCode } : {}),
+      ...(cleanDesc ? { description: cleanDesc } : {}),
       sortOrder: editing?.sortOrder ?? dataset.categories.length + 1,
     };
-    if (editing) {
-      await updateRecord('categories', editing.id, payload, form.name, `Nodo de clasificación actualizado (${NODE_LABELS[form.nodeType]})`);
-    } else {
-      await createRecord('categories', 'cat', payload, form.name, `Creado nodo ${NODE_LABELS[form.nodeType]}: ${form.name}`);
+    try {
+      if (editing) {
+        await updateRecord('categories', editing.id, payload, cleanName, `${tr('Nodo actualizado', 'Node updated')} (${NODE_LABELS[form.nodeType]})`);
+      } else {
+        await createRecord('categories', 'cat', payload, cleanName, `${tr('Creado nodo', 'Created node')} ${NODE_LABELS[form.nodeType]}: ${cleanName}`);
+      }
+      setModalOpen(false);
+      await onRefresh();
+    } catch (err) {
+      setActionError(err instanceof Error ? err.message : tr('No se pudo guardar la categoría.', 'Could not save category.'));
     }
-    setModalOpen(false);
-    await onRefresh();
   };
 
   const handleDelete = async (node: CategoryNode) => {
-    await deleteRecord('categories', node.id, node.name, `Eliminado nodo ${node.name}`);
-    if (selectedId === node.id) setSelectedId(null);
-    await onRefresh();
+    setActionError('');
+    try {
+      await deleteRecord('categories', node.id, node.name, `${tr('Eliminado nodo', 'Deleted node')} ${node.name}`);
+      if (selectedId === node.id) setSelectedId(null);
+      await onRefresh();
+    } catch (err) {
+      setActionError(err instanceof Error ? err.message : tr('No se pudo eliminar la categoría.', 'Could not delete category.'));
+    }
   };
 
   const handleMoveProducts = async () => {
     if (!targetMoveCategoryId || selectedProductIds.size === 0) return;
     const node = dataset.categories.find((c) => c.id === targetMoveCategoryId);
     if (!node) return;
+    setActionError('');
 
     const patch: Partial<Product> = {};
     if (node.nodeType === 'category') patch.categoryId = node.id;
@@ -157,7 +178,6 @@ export const CategoriesView: React.FC<CategoriesViewProps> = ({ dataset, onRefre
     else if (node.nodeType === 'subfamily') patch.subfamilyId = node.id;
     else if (node.nodeType === 'line') patch.lineId = node.id;
 
-    // Ensure root categoryId is also set if moving to a child node
     if (node.nodeType !== 'category') {
       let cur: CategoryNode | undefined = node;
       while (cur?.parentId) {
@@ -171,21 +191,25 @@ export const CategoriesView: React.FC<CategoriesViewProps> = ({ dataset, onRefre
       }
     }
 
-    await Promise.all(
-      Array.from(selectedProductIds).map((pid) => {
-        const prod = dataset.products.find((p) => p.id === pid);
-        return updateRecord(
-          'products',
-          pid,
-          patch,
-          prod?.name || pid,
-          `Producto movido a ${node.name}`
-        );
-      })
-    );
-    setSelectedProductIds(new Set());
-    setMoveModalOpen(false);
-    await onRefresh();
+    try {
+      await Promise.all(
+        Array.from(selectedProductIds).map((pid) => {
+          const prod = dataset.products.find((p) => p.id === pid);
+          return updateRecord(
+            'products',
+            pid,
+            patch,
+            prod?.name || pid,
+            `${tr('Producto movido a', 'Product moved to')} ${node.name}`
+          );
+        })
+      );
+      setSelectedProductIds(new Set());
+      setMoveModalOpen(false);
+      await onRefresh();
+    } catch (err) {
+      setActionError(err instanceof Error ? err.message : tr('No se pudieron mover los productos.', 'Could not move products.'));
+    }
   };
 
   const renderTreeNodes = (parentId: string, depth = 0): React.ReactNode => {
@@ -235,7 +259,7 @@ export const CategoriesView: React.FC<CategoriesViewProps> = ({ dataset, onRefre
               </span>
               <button
                 type="button"
-                title="Añadir subnivel"
+                title={tr('Añadir subnivel', 'Add child level')}
                 onClick={(e) => {
                   e.stopPropagation();
                   const nextType: CategoryNodeType =
@@ -254,7 +278,7 @@ export const CategoriesView: React.FC<CategoriesViewProps> = ({ dataset, onRefre
               </button>
               <button
                 type="button"
-                title="Editar"
+                title={tr('Editar', 'Edit')}
                 onClick={(e) => {
                   e.stopPropagation();
                   openEdit(node);
@@ -265,7 +289,7 @@ export const CategoriesView: React.FC<CategoriesViewProps> = ({ dataset, onRefre
               </button>
               <button
                 type="button"
-                title="Eliminar"
+                title={tr('Eliminar', 'Delete')}
                 onClick={(e) => {
                   e.stopPropagation();
                   void handleDelete(node);
@@ -286,9 +310,14 @@ export const CategoriesView: React.FC<CategoriesViewProps> = ({ dataset, onRefre
     <div className="space-y-6">
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
         <div>
-          <h1 className="text-2xl font-bold text-slate-900">Categorías, Familias y Líneas</h1>
+          <h1 className="text-2xl font-bold text-slate-900">
+            {tr('Categorías, Familias y Líneas', 'Categories, Families & Lines')}
+          </h1>
           <p className="text-sm text-slate-500 mt-1">
-            Taxonomía comercial multinivel (Categoría, Subcategoría, Familia, Subfamilia y Línea)
+            {tr(
+              'Taxonomía comercial multinivel (Categoría, Subcategoría, Familia, Subfamilia y Línea)',
+              'Multi-level commercial taxonomy (Category, Subcategory, Family, Subfamily, and Line)'
+            )}
           </p>
         </div>
         <button
@@ -297,32 +326,34 @@ export const CategoriesView: React.FC<CategoriesViewProps> = ({ dataset, onRefre
           className="inline-flex items-center gap-2 px-4 py-2 text-sm font-medium text-white bg-slate-900 hover:bg-slate-800 rounded-lg whitespace-nowrap shrink-0"
         >
           <Plus className="w-4 h-4" />
-          Nueva categoría
+          {tr('Nueva categoría', 'New category')}
         </button>
       </div>
 
       <ModuleGuideBanner
-        title="¿Para qué sirve la taxonomía comercial multinivel?"
-        summary="En un PIM profesional, las categorías organizan tanto el almacén interno como los menús de tu web y catálogos PDF sin duplicar productos."
+        title={tr('¿Para qué sirve la taxonomía comercial multinivel?', 'Why use a multi-level commercial taxonomy?')}
+        summary={tr(
+          'En un PIM profesional, las categorías organizan tanto el almacén interno como los menús de tu web y catálogos PDF sin duplicar productos.',
+          'In a professional PIM, categories organize both warehouse operations and web/PDF catalog navigation without duplicating items.'
+        )}
         takeaways={[
-          'Jerarquía de hasta 5 niveles: Categoría → Subcategoría → Familia → Subfamilia → Línea.',
-          'Detección de calidad: localiza al instante nodos vacíos o productos huérfanos sin categoría.',
-          'Reasignación en lote: marca varios productos a la derecha y muévelos a otra rama en un clic.',
+          tr('Jerarquía de hasta 5 niveles: Categoría → Subcategoría → Familia → Subfamilia → Línea.', 'Up to 5 hierarchy levels: Category → Subcategory → Family → Subfamily → Line.'),
+          tr('Detección de calidad: localiza al instante nodos vacíos o productos huérfanos sin categoría.', 'Quality checks: spot empty nodes or uncategorized products immediately.'),
+          tr('Reasignación en lote: marca varios productos a la derecha y muévelos a otra rama en un clic.', 'Bulk reassignment: check multiple items on the right and move them in one click.'),
         ]}
       />
 
-      {/* Detectors Strip */}
       <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
         <div className="bg-white border border-slate-200 rounded-xl p-4 flex items-center justify-between">
           <div>
-            <p className="text-xs text-slate-500">Nodos en taxonomía</p>
+            <p className="text-xs text-slate-500">{tr('Nodos en taxonomía', 'Taxonomy nodes')}</p>
             <p className="text-xl font-bold text-slate-900 tabular-nums mt-0.5">{dataset.categories.length}</p>
           </div>
           <FolderTree className="w-5 h-5 text-slate-400" />
         </div>
         <div className="bg-white border border-slate-200 rounded-xl p-4 flex items-center justify-between">
           <div>
-            <p className="text-xs text-slate-500">Categorías vacías detectadas</p>
+            <p className="text-xs text-slate-500">{tr('Categorías vacías detectadas', 'Empty categories detected')}</p>
             <p className="text-xl font-bold text-amber-700 tabular-nums mt-0.5">{emptyCategories.length}</p>
           </div>
           <AlertCircle className="w-5 h-5 text-amber-500" />
@@ -333,33 +364,43 @@ export const CategoriesView: React.FC<CategoriesViewProps> = ({ dataset, onRefre
           className="text-left bg-white border border-slate-200 hover:border-slate-300 rounded-xl p-4 flex items-center justify-between transition-colors"
         >
           <div>
-            <p className="text-xs text-slate-500">Productos sin categorizar</p>
+            <p className="text-xs text-slate-500">{tr('Productos sin categorizar', 'Uncategorized products')}</p>
             <p className="text-xl font-bold text-rose-700 tabular-nums mt-0.5">
               {uncategorizedProducts.length}
             </p>
           </div>
-          <span className="text-xs font-medium text-blue-700">Filtrar</span>
+          <span className="text-xs font-medium text-blue-700">{tr('Filtrar', 'Filter')}</span>
         </button>
       </div>
 
-      {/* Split Tree + Products */}
+      {actionError && !modalOpen && !moveModalOpen && (
+        <div className="p-3 bg-rose-50 border border-rose-200 rounded-xl text-xs text-rose-800 flex items-center justify-between gap-2">
+          <span className="inline-flex items-center gap-2">
+            <AlertCircle className="w-4 h-4 shrink-0" />
+            {actionError}
+          </span>
+          <button type="button" onClick={() => setActionError('')} className="p-0.5 text-rose-600 hover:text-rose-900">
+            <X className="w-3.5 h-3.5" />
+          </button>
+        </div>
+      )}
+
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
-        {/* Left Tree */}
         <div className="lg:col-span-5 bg-white border border-slate-200 rounded-xl p-4 space-y-2">
           <div className="flex items-center justify-between pb-2 border-b border-slate-100">
-            <span className="text-xs font-semibold text-slate-500">Estructura jerárquica</span>
+            <span className="text-xs font-semibold text-slate-500">{tr('Estructura jerárquica', 'Hierarchy tree')}</span>
             <button
               type="button"
               onClick={() => setSelectedId(null)}
               className="text-xs font-medium text-blue-700 hover:underline"
             >
-              Ver todos ({dataset.products.length})
+              {tr('Ver todos', 'View all')} ({dataset.products.length})
             </button>
           </div>
 
           {dataset.categories.length === 0 ? (
             <p className="text-sm text-slate-500 py-8 text-center">
-              Sin categorías creadas. Crea la primera categoría principal.
+              {tr('Sin categorías creadas. Crea la primera categoría principal.', 'No categories created yet. Create your first main category.')}
             </p>
           ) : (
             <div className="space-y-0.5">{renderTreeNodes('ROOT')}</div>
@@ -367,7 +408,7 @@ export const CategoriesView: React.FC<CategoriesViewProps> = ({ dataset, onRefre
 
           {emptyCategories.length > 0 && (
             <div className="pt-3 mt-3 border-t border-slate-100">
-              <p className="text-xs font-medium text-amber-700 mb-1">Nodos vacíos:</p>
+              <p className="text-xs font-medium text-amber-700 mb-1">{tr('Nodos vacíos:', 'Empty nodes:')}</p>
               <p className="text-xs text-slate-600">
                 {emptyCategories.map((c) => c.name).join(' · ')}
               </p>
@@ -375,18 +416,17 @@ export const CategoriesView: React.FC<CategoriesViewProps> = ({ dataset, onRefre
           )}
         </div>
 
-        {/* Right Products in Selected Node */}
         <div className="lg:col-span-7 bg-white border border-slate-200 rounded-xl overflow-hidden">
           <div className="px-5 py-3.5 border-b border-slate-200 flex items-center justify-between gap-3">
             <div className="min-w-0">
               <h2 className="text-sm font-semibold text-slate-900 truncate">
                 {selectedId === 'UNCATEGORIZED'
-                  ? 'Productos sin categorizar'
+                  ? tr('Productos sin categorizar', 'Uncategorized products')
                   : selectedId
-                    ? `Productos en: ${dataset.categories.find((c) => c.id === selectedId)?.name || ''}`
-                    : 'Todos los productos'}
+                    ? `${tr('Productos en:', 'Products in:')} ${dataset.categories.find((c) => c.id === selectedId)?.name || ''}`
+                    : tr('Todos los productos', 'All products')}
               </h2>
-              <p className="text-xs text-slate-500 tabular-nums">{displayedProducts.length} referencias</p>
+              <p className="text-xs text-slate-500 tabular-nums">{displayedProducts.length} {tr('referencias', 'items')}</p>
             </div>
             {selectedProductIds.size > 0 && (
               <button
@@ -398,14 +438,14 @@ export const CategoriesView: React.FC<CategoriesViewProps> = ({ dataset, onRefre
                 className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-white bg-blue-700 hover:bg-blue-800 rounded-lg whitespace-nowrap"
               >
                 <ArrowRightLeft className="w-3.5 h-3.5" />
-                Mover {selectedProductIds.size} a categoría
+                {tr(`Mover ${selectedProductIds.size} a categoría`, `Move ${selectedProductIds.size} to category`)}
               </button>
             )}
           </div>
 
           {displayedProducts.length === 0 ? (
             <div className="p-8 text-center text-sm text-slate-500">
-              No hay productos asignados en este nivel.
+              {tr('No hay productos asignados en este nivel.', 'No products assigned to this level.')}
             </div>
           ) : (
             <div className="divide-y divide-slate-100">
@@ -431,12 +471,12 @@ export const CategoriesView: React.FC<CategoriesViewProps> = ({ dataset, onRefre
                       <div className="min-w-0">
                         <p className="text-sm font-medium text-slate-900 truncate">{p.name}</p>
                         <p className="text-xs text-slate-500 font-mono truncate">
-                          {p.sku || 'Sin SKU'} · {p.internalRef || 'Sin Ref'}
+                          {p.sku || tr('Sin SKU', 'No SKU')} · {p.internalRef || tr('Sin Ref', 'No Ref')}
                         </p>
                       </div>
                     </div>
                     <span className="text-xs text-slate-500 whitespace-nowrap shrink-0">
-                      {dataset.categories.find((c) => c.id === p.categoryId)?.name || 'Sin categoría'}
+                      {dataset.categories.find((c) => c.id === p.categoryId)?.name || tr('Sin categoría', 'Uncategorized')}
                     </span>
                   </label>
                 );
@@ -446,17 +486,21 @@ export const CategoriesView: React.FC<CategoriesViewProps> = ({ dataset, onRefre
         </div>
       </div>
 
-      {/* Create / Edit Category Modal */}
       <Modal
         open={modalOpen}
         onClose={() => setModalOpen(false)}
-        title={editing ? 'Editar nodo de clasificación' : 'Nuevo nodo de clasificación'}
+        title={editing ? tr('Editar nodo de clasificación', 'Edit taxonomy node') : tr('Nuevo nodo de clasificación', 'New taxonomy node')}
         size="md"
       >
         <form onSubmit={handleSave} className="space-y-4">
+          {actionError && (
+            <div className="p-3 bg-rose-50 border border-rose-200 rounded-lg text-xs text-rose-800">
+              {actionError}
+            </div>
+          )}
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <div>
-              <label className="block text-xs font-medium text-slate-700 mb-1">Nombre *</label>
+              <label className="block text-xs font-medium text-slate-700 mb-1">{tr('Nombre *', 'Name *')}</label>
               <input
                 type="text"
                 required
@@ -466,7 +510,7 @@ export const CategoriesView: React.FC<CategoriesViewProps> = ({ dataset, onRefre
               />
             </div>
             <div>
-              <label className="block text-xs font-medium text-slate-700 mb-1">Nivel jerárquico</label>
+              <label className="block text-xs font-medium text-slate-700 mb-1">{tr('Nivel jerárquico', 'Hierarchy level')}</label>
               <select
                 value={form.nodeType}
                 onChange={(e) => setForm({ ...form, nodeType: e.target.value as CategoryNodeType })}
@@ -480,12 +524,12 @@ export const CategoriesView: React.FC<CategoriesViewProps> = ({ dataset, onRefre
               </select>
             </div>
             <div>
-              <label className="block text-xs font-medium text-slate-700 mb-1">Nodo padre</label>
+              <label className="block text-xs font-medium text-slate-700 mb-1">{tr('Nodo padre', 'Parent node')}</label>
               <SearchableCreatableSelect
                 value={form.parentId}
                 onChange={(val) => setForm({ ...form, parentId: val })}
-                emptyOptionLabel="Ninguno (nivel raíz)"
-                searchPlaceholder="Buscar nodo padre..."
+                emptyOptionLabel={tr('Ninguno (nivel raíz)', 'None (root level)')}
+                searchPlaceholder={tr('Buscar nodo padre...', 'Search parent node...')}
                 options={dataset.categories
                   .filter((c) => c.id !== editing?.id)
                   .map((c) => ({
@@ -496,7 +540,7 @@ export const CategoriesView: React.FC<CategoriesViewProps> = ({ dataset, onRefre
               />
             </div>
             <div>
-              <label className="block text-xs font-medium text-slate-700 mb-1">Código SKU (ej. MOB)</label>
+              <label className="block text-xs font-medium text-slate-700 mb-1">{tr('Código SKU (ej. MOB)', 'SKU Code (e.g. FURN)')}</label>
               <input
                 type="text"
                 value={form.code}
@@ -506,7 +550,7 @@ export const CategoriesView: React.FC<CategoriesViewProps> = ({ dataset, onRefre
             </div>
           </div>
           <div>
-            <label className="block text-xs font-medium text-slate-700 mb-1">Descripción</label>
+            <label className="block text-xs font-medium text-slate-700 mb-1">{tr('Descripción', 'Description')}</label>
             <textarea
               rows={3}
               value={form.description}
@@ -520,47 +564,54 @@ export const CategoriesView: React.FC<CategoriesViewProps> = ({ dataset, onRefre
               onClick={() => setModalOpen(false)}
               className="px-4 py-2 text-sm font-medium text-slate-700 bg-slate-100 rounded-lg hover:bg-slate-200"
             >
-              Cancelar
+              {tr('Cancelar', 'Cancel')}
             </button>
             <button
               type="submit"
               className="px-4 py-2 text-sm font-medium text-white bg-slate-900 rounded-lg hover:bg-slate-800"
             >
-              Guardar
+              {tr('Guardar', 'Save')}
             </button>
           </div>
         </form>
       </Modal>
 
-      {/* Move Products Modal */}
       <Modal
         open={moveModalOpen}
         onClose={() => setMoveModalOpen(false)}
-        title="Mover productos de categoría"
+        title={tr('Mover productos de categoría', 'Move products to category')}
         size="md"
       >
         <div className="space-y-4">
           <p className="text-sm text-slate-600">
-            Selecciona el nodo de clasificación al que deseas asignar los {selectedProductIds.size} productos marcados.
+            {tr(
+              `Selecciona el nodo de clasificación al que deseas asignar los ${selectedProductIds.size} productos marcados.`,
+              `Select the target taxonomy node for the ${selectedProductIds.size} selected products.`
+            )}
           </p>
           <SearchableCreatableSelect
             value={targetMoveCategoryId}
             onChange={setTargetMoveCategoryId}
-            placeholder="Seleccionar destino..."
-            searchPlaceholder="Buscar o crear categoría..."
-            createLabel="Crear categoría"
+            placeholder={tr('Seleccionar destino...', 'Select target...')}
+            searchPlaceholder={tr('Buscar o crear categoría...', 'Search or create category...')}
+            createLabel={tr('Crear categoría', 'Create category')}
             onCreateNew={async (rawName) => {
-              const name = rawName.trim();
+              const name = rawName.trim().slice(0, 160);
               if (!name) return null;
-              const created = await createRecord(
-                'categories',
-                'cat',
-                { name, nodeType: 'category', sortOrder: dataset.categories.length + 1 },
-                name,
-                `Categoría creada al mover productos: ${name}`
-              );
-              await onRefresh();
-              return created.id;
+              try {
+                const created = await createRecord(
+                  'categories',
+                  'cat',
+                  { name, nodeType: 'category', sortOrder: dataset.categories.length + 1 },
+                  name,
+                  `${tr('Categoría creada al mover productos', 'Category created while moving products')}: ${name}`
+                );
+                await onRefresh();
+                return created.id;
+              } catch (err) {
+                setActionError(err instanceof Error ? err.message : tr('No se pudo crear la categoría.', 'Could not create category.'));
+                return null;
+              }
             }}
             options={dataset.categories.map((c) => ({
               value: c.id,
@@ -574,14 +625,14 @@ export const CategoriesView: React.FC<CategoriesViewProps> = ({ dataset, onRefre
               onClick={() => setMoveModalOpen(false)}
               className="px-4 py-2 text-sm font-medium text-slate-700 bg-slate-100 rounded-lg"
             >
-              Cancelar
+              {tr('Cancelar', 'Cancel')}
             </button>
             <button
               type="button"
               onClick={handleMoveProducts}
               className="px-4 py-2 text-sm font-medium text-white bg-blue-700 rounded-lg hover:bg-blue-800"
             >
-              Confirmar movimiento
+              {tr('Confirmar movimiento', 'Confirm move')}
             </button>
           </div>
         </div>

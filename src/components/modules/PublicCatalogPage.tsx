@@ -1,5 +1,6 @@
 import React, { useMemo, useState } from 'react';
 import { ArrowLeft, Mail, Package, Search, X } from 'lucide-react';
+import { LanguageSwitcher, useI18n } from '../../i18n/I18nContext';
 import type { PublicCatalog, PublicCatalogProductSnapshot } from '../../types/catalog';
 import { computePriceWithVat, formatCurrency } from '../../utils/formatters';
 import { sanitizeMediaSrc } from '../../utils/urlSecurity';
@@ -15,6 +16,7 @@ export const PublicCatalogPage: React.FC<PublicCatalogPageProps> = ({
   isPreview = false,
   onExitPublicView,
 }) => {
+  const { tr } = useI18n();
   const [searchTerm, setSearchTerm] = useState('');
   const [activeSectionId, setActiveSectionId] = useState<string>('all');
   const [selectedItem, setSelectedItem] = useState<PublicCatalogProductSnapshot | null>(null);
@@ -100,7 +102,7 @@ export const PublicCatalogPage: React.FC<PublicCatalogPageProps> = ({
             isDarkTemplate ? 'bg-slate-900/90 border-slate-800' : 'bg-white/90 border-slate-200'
           }`}
         >
-          <div className="max-w-7xl mx-auto px-6 py-4 flex items-center justify-between gap-6">
+          <div className="max-w-7xl mx-auto px-6 py-4 flex items-center justify-between gap-4">
             <div className="flex items-center gap-3 min-w-0">
               {onExitPublicView && !isPreview && (
                 <button
@@ -109,7 +111,7 @@ export const PublicCatalogPage: React.FC<PublicCatalogPageProps> = ({
                   className={`p-1.5 rounded-lg border text-xs ${
                     isDarkTemplate ? 'border-slate-700 text-slate-300 hover:bg-slate-800' : 'border-slate-200 text-slate-600 hover:bg-slate-100'
                   }`}
-                  title="Volver a CatalogLab"
+                  title={tr('Volver a CatalogLab', 'Back to CatalogLab')}
                 >
                   <ArrowLeft className="w-4 h-4" />
                 </button>
@@ -135,7 +137,7 @@ export const PublicCatalogPage: React.FC<PublicCatalogPageProps> = ({
                   activeSectionId === 'all' ? 'font-semibold underline underline-offset-4' : 'opacity-75'
                 }`}
               >
-                Todo el catálogo
+                {tr('Todo el catálogo', 'Full catalog')}
               </button>
               {catalog.sections.slice(0, 4).map((sec) => (
                 <button
@@ -152,12 +154,13 @@ export const PublicCatalogPage: React.FC<PublicCatalogPageProps> = ({
             </nav>
 
             <div className="flex items-center gap-2 shrink-0">
+              {!isPreview && <LanguageSwitcher compact />}
               <a
                 href="#contacto-catalogo"
                 style={{ backgroundColor: accentColor }}
                 className="px-4 py-2 text-xs font-medium text-white rounded-lg hover:opacity-90 transition-opacity whitespace-nowrap"
               >
-                Solicitar información
+                {tr('Solicitar información', 'Request info')}
               </a>
             </div>
           </div>
@@ -172,10 +175,10 @@ export const PublicCatalogPage: React.FC<PublicCatalogPageProps> = ({
               <div className="space-y-4">
                 <p className="text-xs tracking-widest uppercase opacity-65 font-sans">
                   {catalog.catalogType === 'season'
-                    ? 'Edición Temporada'
+                    ? tr('Edición Temporada', 'Seasonal Edition')
                     : catalog.catalogType === 'campaign'
-                      ? 'Campaña Comercial'
-                      : 'Colección Oficial'}
+                      ? tr('Campaña Comercial', 'Commercial Campaign')
+                      : tr('Colección Oficial', 'Official Collection')}
                 </p>
                 <h1 className="text-4xl lg:text-5xl font-bold leading-tight text-balance">
                   {catalog.coverTitle || catalog.name}
@@ -257,7 +260,7 @@ export const PublicCatalogPage: React.FC<PublicCatalogPageProps> = ({
               }`}
               style={activeSectionId === 'all' ? { backgroundColor: accentColor } : undefined}
             >
-              Todas ({catalog.items.length})
+              {tr('Todas', 'All')} ({catalog.items.length})
             </button>
             {catalog.sections.map((sec) => (
               <button
@@ -284,7 +287,7 @@ export const PublicCatalogPage: React.FC<PublicCatalogPageProps> = ({
               type="text"
               value={searchTerm}
               onChange={(e) => setSearchTerm(e.target.value)}
-              placeholder="Buscar producto, SKU o marca..."
+              placeholder={tr('Buscar producto, SKU o marca...', 'Search product, SKU or brand...')}
               className={`w-full pl-9 pr-3 py-2 text-xs rounded-lg border focus:outline-none ${
                 isDarkTemplate
                   ? 'bg-slate-800 border-slate-700 text-white placeholder:text-slate-400'
@@ -299,7 +302,7 @@ export const PublicCatalogPage: React.FC<PublicCatalogPageProps> = ({
       <main className="max-w-7xl mx-auto px-6 pb-16 space-y-16">
         {sectionsToRender.length === 0 ? (
           <div className="py-16 text-center opacity-70 text-sm font-sans">
-            No se encontraron productos en esta selección.
+            {tr('No se encontraron productos en esta selección.', 'No products found in this selection.')}
           </div>
         ) : (
           sectionsToRender.map((sec, sIdx) => (
@@ -318,15 +321,15 @@ export const PublicCatalogPage: React.FC<PublicCatalogPageProps> = ({
                     <table className="w-full text-left border-collapse text-sm">
                       <thead>
                         <tr className="border-b border-slate-200 bg-slate-50 text-xs font-medium text-slate-500">
-                          {visible.photo && <th className="py-3 px-4">Imagen</th>}
-                          {visible.name && <th className="py-3 px-4">Producto</th>}
-                          {visible.brand && <th className="py-3 px-4">Marca</th>}
+                          {visible.photo && <th className="py-3 px-4">{tr('Imagen', 'Image')}</th>}
+                          {visible.name && <th className="py-3 px-4">{tr('Producto', 'Product')}</th>}
+                          {visible.brand && <th className="py-3 px-4">{tr('Marca', 'Brand')}</th>}
                           {(visible.sku || visible.internalRef || visible.ean13) && (
-                            <th className="py-3 px-4">Códigos</th>
+                            <th className="py-3 px-4">{tr('Códigos', 'Codes')}</th>
                           )}
-                          {visible.salesUnit && <th className="py-3 px-4">Unidad</th>}
-                          {visible.availability && <th className="py-3 px-4">Disponibilidad</th>}
-                          {visible.price && <th className="py-3 px-4 text-right">Precio</th>}
+                          {visible.salesUnit && <th className="py-3 px-4">{tr('Unidad', 'Unit')}</th>}
+                          {visible.availability && <th className="py-3 px-4">{tr('Disponibilidad', 'Availability')}</th>}
+                          {visible.price && <th className="py-3 px-4 text-right">{tr('Precio', 'Price')}</th>}
                         </tr>
                       </thead>
                       <tbody className="divide-y divide-slate-100">
@@ -368,17 +371,21 @@ export const PublicCatalogPage: React.FC<PublicCatalogPageProps> = ({
                                 {visible.ean13 && item.ean13 ? <div>EAN: {item.ean13}</div> : null}
                               </td>
                             )}
-                            {visible.salesUnit && <td className="py-3 px-4 text-xs">{item.salesUnit || 'Ud.'}</td>}
+                            {visible.salesUnit && <td className="py-3 px-4 text-xs">{item.salesUnit || tr('Ud.', 'Unit')}</td>}
                             {visible.availability && (
                               <td className="py-3 px-4 text-xs">
-                                {item.status === 'active' ? 'Disponible' : item.status === 'discontinued' ? 'Descatalogado' : 'Bajo pedido'}
+                                {item.status === 'active'
+                                  ? tr('Disponible', 'Available')
+                                  : item.status === 'discontinued'
+                                    ? tr('Descatalogado', 'Discontinued')
+                                    : tr('Bajo pedido', 'On request')}
                               </td>
                             )}
                             {visible.price && (
                               <td className="py-3 px-4 text-right font-mono font-semibold tabular-nums">
                                 {formatDisplayPrice(item.salePrice, item.vatRate, item.discountPct, item.currency)}
                                 <span className="block text-[10px] font-normal text-slate-400">
-                                  {visible.includeVat ? 'IVA incl.' : 'Sin IVA'}
+                                  {visible.includeVat ? tr('IVA incl.', 'VAT incl.') : tr('Sin IVA', 'Excl. VAT')}
                                 </span>
                               </td>
                             )}
@@ -430,7 +437,11 @@ export const PublicCatalogPage: React.FC<PublicCatalogPageProps> = ({
                             </span>
                             {visible.availability && (
                               <span>
-                                {item.status === 'active' ? 'Disponible' : item.status === 'discontinued' ? 'Descatalogado' : 'Consultar'}
+                                {item.status === 'active'
+                                  ? tr('Disponible', 'Available')
+                                  : item.status === 'discontinued'
+                                    ? tr('Descatalogado', 'Discontinued')
+                                    : tr('Consultar', 'Inquire')}
                               </span>
                             )}
                           </div>
@@ -460,7 +471,7 @@ export const PublicCatalogPage: React.FC<PublicCatalogPageProps> = ({
 
                           {visible.variants && item.variants && item.variants.length > 0 && (
                             <p className="text-[11px] opacity-70 font-sans">
-                              {item.variants.length} opciones disponibles
+                              {item.variants.length} {tr('opciones disponibles', 'options available')}
                             </p>
                           )}
 
@@ -477,8 +488,8 @@ export const PublicCatalogPage: React.FC<PublicCatalogPageProps> = ({
                                 ) : null}
                               </div>
                               <span className="text-[11px] opacity-65">
-                                {visible.salesUnit ? `${item.salesUnit || 'Ud.'} · ` : ''}
-                                {visible.includeVat ? 'IVA incl.' : 'Sin IVA'}
+                                {visible.salesUnit ? `${item.salesUnit || tr('Ud.', 'Unit')} · ` : ''}
+                                {visible.includeVat ? tr('IVA incl.', 'VAT incl.') : tr('Sin IVA', 'Excl. VAT')}
                               </span>
                             </div>
                           )}
@@ -510,16 +521,21 @@ export const PublicCatalogPage: React.FC<PublicCatalogPageProps> = ({
             </div>
             <div className="space-y-2">
               <h4 className="font-semibold text-sm flex items-center gap-1.5">
-                <Mail className="w-4 h-4" /> Contacto comercial
+                <Mail className="w-4 h-4" /> {tr('Contacto comercial', 'Sales contact')}
               </h4>
               <p className="text-xs opacity-75 whitespace-pre-line">
-                {catalog.contactInfo || 'Consulta disponibilidad y presupuestos con nuestro equipo comercial.'}
+                {catalog.contactInfo ||
+                  tr(
+                    'Consulta disponibilidad y presupuestos con nuestro equipo comercial.',
+                    'Check availability and quotes with our sales team.'
+                  )}
               </p>
             </div>
             <div className="space-y-2">
-              <h4 className="font-semibold text-sm">Condiciones comerciales</h4>
+              <h4 className="font-semibold text-sm">{tr('Condiciones comerciales', 'Commercial terms')}</h4>
               <p className="text-xs opacity-75 whitespace-pre-line">
-                {catalog.commercialTerms || 'Precios sujetos a confirmación de pedido.'}
+                {catalog.commercialTerms ||
+                  tr('Precios sujetos a confirmación de pedido.', 'Prices subject to order confirmation.')}
               </p>
             </div>
           </div>
@@ -573,7 +589,7 @@ export const PublicCatalogPage: React.FC<PublicCatalogPageProps> = ({
                     <div className="text-2xl font-bold font-mono text-slate-900 tabular-nums">
                       {formatDisplayPrice(base, selectedItem.vatRate, selectedItem.discountPct, selectedItem.currency)}
                       <span className="text-xs font-normal text-slate-500 ml-2">
-                        ({visible.includeVat ? 'IVA incluido' : 'Sin IVA'} · {selectedItem.salesUnit || 'Ud.'})
+                        ({visible.includeVat ? tr('IVA incluido', 'VAT included') : tr('Sin IVA', 'Excl. VAT')} · {selectedItem.salesUnit || tr('Ud.', 'Unit')})
                       </span>
                     </div>
                   );
@@ -587,7 +603,9 @@ export const PublicCatalogPage: React.FC<PublicCatalogPageProps> = ({
 
                 {visible.variants && selectedItem.variants && selectedItem.variants.length > 0 && (
                   <div className="space-y-2">
-                    <p className="text-xs font-semibold text-slate-700">Variantes disponibles</p>
+                    <p className="text-xs font-semibold text-slate-700">
+                      {tr('Variantes disponibles', 'Available variants')}
+                    </p>
                     <div className="flex flex-wrap gap-2">
                       {selectedItem.variants.map((v) => (
                         <button
@@ -611,13 +629,13 @@ export const PublicCatalogPage: React.FC<PublicCatalogPageProps> = ({
                   <div className="space-y-1.5 pt-3 border-t border-slate-100 text-xs">
                     {selectedItem.material && (
                       <div className="flex justify-between">
-                        <span className="text-slate-500">Material</span>
+                        <span className="text-slate-500">{tr('Material', 'Material')}</span>
                         <span className="font-medium text-slate-800">{selectedItem.material}</span>
                       </div>
                     )}
                     {selectedItem.dimensions && (
                       <div className="flex justify-between">
-                        <span className="text-slate-500">Dimensiones</span>
+                        <span className="text-slate-500">{tr('Dimensiones', 'Dimensions')}</span>
                         <span className="font-medium text-slate-800">{selectedItem.dimensions}</span>
                       </div>
                     )}

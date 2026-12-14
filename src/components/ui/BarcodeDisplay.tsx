@@ -5,6 +5,7 @@ import { Camera, Download, ImagePlus, Printer, QrCode, X } from 'lucide-react';
 import jsQR from 'jsqr';
 import QRCode from 'qrcode';
 import { downloadSvgAsPng, renderBarcodeToSvgElement, validateEan13 } from '../../utils/barcode';
+import { useI18n } from '../../i18n/I18nContext';
 
 interface BarcodeDisplayProps {
   value: string;
@@ -20,6 +21,7 @@ export const BarcodeDisplay: React.FC<BarcodeDisplayProps> = ({
   sku,
   priceLabel,
 }) => {
+  const { tr } = useI18n();
   const svgRef = useRef<SVGSVGElement | null>(null);
   const [rendered, setRendered] = useState(false);
   const [viewMode, setViewMode] = useState<'barcode' | 'qr'>('barcode');
@@ -62,7 +64,10 @@ export const BarcodeDisplay: React.FC<BarcodeDisplayProps> = ({
   if (!trimmedValue) {
     return (
       <div className="border border-dashed border-slate-300 rounded-lg p-4 text-xs text-slate-500 text-center">
-        Introduce o genera un código EAN-13 o SKU para visualizar el código de barras y QR.
+        {tr(
+          'Introduce o genera un código EAN-13 o SKU para visualizar el código de barras y QR.',
+          'Enter or generate an EAN-13 or SKU code to preview the barcode and QR code.'
+        )}
       </div>
     );
   }
@@ -92,7 +97,7 @@ export const BarcodeDisplay: React.FC<BarcodeDisplayProps> = ({
                   : 'text-slate-600 hover:text-slate-900'
               }`}
             >
-              Barras
+              {tr('Barras', 'Barcode')}
             </button>
             <button
               type="button"
@@ -118,19 +123,24 @@ export const BarcodeDisplay: React.FC<BarcodeDisplayProps> = ({
           {qrDataUrl ? (
             <img
               src={qrDataUrl}
-              alt={`Código QR ${trimmedValue}`}
+              alt={`${tr('Código QR', 'QR Code')} ${trimmedValue}`}
               className="w-28 h-28 rounded border border-slate-200 shrink-0"
             />
           ) : (
             <div className="w-28 h-28 flex items-center justify-center text-xs text-slate-400">
-              Generando QR...
+              {tr('Generando QR...', 'Generating QR...')}
             </div>
           )}
           <div className="text-left space-y-1 min-w-0">
-            <p className="text-xs font-semibold text-slate-900">QR escaneable del producto</p>
+            <p className="text-xs font-semibold text-slate-900">
+              {tr('QR escaneable del producto', 'Scannable product QR')}
+            </p>
             <p className="text-[11px] font-mono text-slate-600 break-all">{trimmedValue}</p>
             <p className="text-[11px] text-slate-500">
-              Descárgalo en el móvil para mostrarlo ante la cámara del escáner.
+              {tr(
+                'Descárgalo en el móvil para mostrarlo ante la cámara del escáner.',
+                'Download it to your phone to show it to the scanner camera.'
+              )}
             </p>
           </div>
         </div>
@@ -153,7 +163,7 @@ export const BarcodeDisplay: React.FC<BarcodeDisplayProps> = ({
               className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-slate-700 bg-slate-100 hover:bg-slate-200 rounded-md transition-colors whitespace-nowrap"
             >
               <Download className="w-3.5 h-3.5" />
-              Descargar barras
+              {tr('Descargar barras', 'Download barcode')}
             </button>
           )}
           {qrDataUrl && (
@@ -163,7 +173,7 @@ export const BarcodeDisplay: React.FC<BarcodeDisplayProps> = ({
               className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-blue-800 bg-blue-50 hover:bg-blue-100 border border-blue-200 rounded-md transition-colors whitespace-nowrap"
             >
               <QrCode className="w-3.5 h-3.5" />
-              Descargar QR (PNG)
+              {tr('Descargar QR (PNG)', 'Download QR (PNG)')}
             </a>
           )}
           <button
@@ -172,7 +182,7 @@ export const BarcodeDisplay: React.FC<BarcodeDisplayProps> = ({
             className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-slate-700 bg-slate-100 hover:bg-slate-200 rounded-md transition-colors whitespace-nowrap"
           >
             <Printer className="w-3.5 h-3.5" />
-            Imprimir etiqueta
+            {tr('Imprimir etiqueta', 'Print label')}
           </button>
         </div>
       )}
@@ -207,14 +217,16 @@ export const BarcodeScannerModal: React.FC<BarcodeScannerModalProps> = ({
   onClose,
   onDetected,
 }) => {
+  const { tr } = useI18n();
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
-  const [statusMsg, setStatusMsg] = useState('Iniciando cámara...');
+  const [statusMsg, setStatusMsg] = useState('');
   const [manualCode, setManualCode] = useState('');
 
   useEffect(() => {
     if (!open) return;
+    setStatusMsg(tr('Iniciando cámara...', 'Starting camera...'));
     let stream: MediaStream | null = null;
     let rafId = 0;
     let active = true;
@@ -223,7 +235,12 @@ export const BarcodeScannerModal: React.FC<BarcodeScannerModalProps> = ({
 
     async function start() {
       if (!navigator.mediaDevices?.getUserMedia) {
-        setStatusMsg('Este navegador no permite acceso a cámara. Sube una imagen o escribe el código.');
+        setStatusMsg(
+          tr(
+            'Este navegador no permite acceso a cámara. Sube una imagen o escribe el código.',
+            'This browser does not allow camera access. Upload an image or type the code.'
+          )
+        );
         return;
       }
       try {
@@ -255,17 +272,20 @@ export const BarcodeScannerModal: React.FC<BarcodeScannerModalProps> = ({
           ? new DetectorCtor({ formats: ['ean_13', 'ean_8', 'code_128', 'upc_a', 'qr_code'] })
           : null;
 
-        setStatusMsg('Cámara activa: enfoca el código de barras EAN-13, Code 128 o código QR...');
+        setStatusMsg(
+          tr(
+            'Cámara activa: enfoca el código de barras EAN-13, Code 128 o código QR...',
+            'Camera active: point at an EAN-13 barcode, Code 128, or QR code...'
+          )
+        );
 
         const scan = async (now: number) => {
           if (!active || !videoRef.current) return;
           const video = videoRef.current;
 
-          // Throttle decoding (~10 fps) so 1D & 2D scans stay responsive
           if (video.readyState >= 2 && video.videoWidth > 0 && now - lastFrameAt > 95) {
             lastFrameAt = now;
 
-            // 1. Native BarcodeDetector (when available)
             if (detector) {
               try {
                 const barcodes = await detector.detect(video);
@@ -279,7 +299,6 @@ export const BarcodeScannerModal: React.FC<BarcodeScannerModalProps> = ({
               }
             }
 
-            // 2. Canvas capture for ZXing (1D EAN-13/EAN-8/Code-128/UPC + QR) & jsQR
             try {
               const canvas = canvasRef.current || document.createElement('canvas');
               canvasRef.current = canvas;
@@ -291,7 +310,6 @@ export const BarcodeScannerModal: React.FC<BarcodeScannerModalProps> = ({
               if (ctx) {
                 ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
 
-                // 2a. ZXing MultiFormatReader (decodes 1D EAN-13, Code 128, and QR across all browsers)
                 try {
                   const res = zxingReader.decodeFromCanvas(canvas);
                   const text = res.getText()?.trim();
@@ -304,7 +322,6 @@ export const BarcodeScannerModal: React.FC<BarcodeScannerModalProps> = ({
                   // Not found on this frame
                 }
 
-                // 2b. Fast jsQR pass for low-contrast / tilted QR codes
                 const imgData = ctx.getImageData(0, 0, canvas.width, canvas.height);
                 const qr = jsQR(imgData.data, imgData.width, imgData.height, {
                   inversionAttempts: 'attemptBoth',
@@ -324,7 +341,12 @@ export const BarcodeScannerModal: React.FC<BarcodeScannerModalProps> = ({
         };
         rafId = requestAnimationFrame(scan);
       } catch {
-        setStatusMsg('Permiso de cámara denegado o sin cámara. Sube una imagen o escribe el código.');
+        setStatusMsg(
+          tr(
+            'Permiso de cámara denegado o sin cámara. Sube una imagen o escribe el código.',
+            'Camera permission denied or unavailable. Upload an image or type the code.'
+          )
+        );
       }
     }
 
@@ -334,7 +356,7 @@ export const BarcodeScannerModal: React.FC<BarcodeScannerModalProps> = ({
       if (rafId) cancelAnimationFrame(rafId);
       if (stream) stream.getTracks().forEach((t) => t.stop());
     };
-  }, [open, onClose, onDetected]);
+  }, [open, onClose, onDetected, tr]);
 
   const handleImageFile = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
@@ -359,7 +381,7 @@ export const BarcodeScannerModal: React.FC<BarcodeScannerModalProps> = ({
       const img = new Image();
       await new Promise<void>((resolve, reject) => {
         img.onload = () => resolve();
-        img.onerror = () => reject(new Error('No se pudo cargar la imagen.'));
+        img.onerror = () => reject(new Error('Load error'));
         img.src = url;
       });
       const canvas = document.createElement('canvas');
@@ -378,9 +400,16 @@ export const BarcodeScannerModal: React.FC<BarcodeScannerModalProps> = ({
           return;
         }
       }
-      setStatusMsg('No se detectó ningún EAN-13, Code 128 o QR legible en esa imagen.');
+      setStatusMsg(
+        tr(
+          'No se detectó ningún EAN-13, Code 128 o QR legible en esa imagen.',
+          'No readable EAN-13, Code 128, or QR code was detected in that image.'
+        )
+      );
     } catch {
-      setStatusMsg('No se pudo analizar la imagen seleccionada.');
+      setStatusMsg(
+        tr('No se pudo analizar la imagen seleccionada.', 'Could not analyze the selected image.')
+      );
     } finally {
       URL.revokeObjectURL(url);
     }
@@ -394,7 +423,9 @@ export const BarcodeScannerModal: React.FC<BarcodeScannerModalProps> = ({
         <div className="flex items-center justify-between">
           <div className="flex items-center gap-2">
             <Camera className="w-4 h-4 text-slate-700" />
-            <h3 className="text-base font-semibold text-slate-900">Escáner EAN-13, barras y QR</h3>
+            <h3 className="text-base font-semibold text-slate-900">
+              {tr('Escáner EAN-13, barras y QR', 'EAN-13, barcode & QR scanner')}
+            </h3>
           </div>
           <button
             type="button"
@@ -407,7 +438,6 @@ export const BarcodeScannerModal: React.FC<BarcodeScannerModalProps> = ({
 
         <div className="aspect-video bg-slate-950 rounded-lg overflow-hidden relative flex items-center justify-center">
           <video ref={videoRef} className="w-full h-full object-cover" muted playsInline />
-          {/* Subtle central alignment guide for 1D barcodes */}
           <div className="pointer-events-none absolute inset-x-8 top-1/2 -translate-y-1/2 h-16 border border-white/35 rounded-lg" />
         </div>
 
@@ -426,7 +456,7 @@ export const BarcodeScannerModal: React.FC<BarcodeScannerModalProps> = ({
             className="inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-medium text-slate-700 bg-slate-100 hover:bg-slate-200 rounded-lg whitespace-nowrap shrink-0"
           >
             <ImagePlus className="w-3.5 h-3.5" />
-            Subir imagen
+            {tr('Subir imagen', 'Upload image')}
           </button>
         </div>
 
@@ -444,14 +474,14 @@ export const BarcodeScannerModal: React.FC<BarcodeScannerModalProps> = ({
             type="text"
             value={manualCode}
             onChange={(e) => setManualCode(e.target.value)}
-            placeholder="O escribe SKU / EAN-13..."
+            placeholder={tr('O escribe SKU / EAN-13...', 'Or type SKU / EAN-13...')}
             className="flex-1 px-3 py-2 text-sm border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-600 font-mono"
           />
           <button
             type="submit"
             className="px-4 py-2 text-sm font-medium text-white bg-slate-900 rounded-lg hover:bg-slate-800 whitespace-nowrap"
           >
-            Buscar
+            {tr('Buscar', 'Search')}
           </button>
         </form>
       </div>

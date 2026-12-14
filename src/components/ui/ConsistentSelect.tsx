@@ -1,5 +1,6 @@
 import React from 'react';
 import type { SelectOptionItem } from '../../constants/catalogOptions';
+import { useI18n } from '../../i18n/I18nContext';
 
 interface ConsistentSelectProps {
   value: string;
@@ -20,11 +21,13 @@ export const ConsistentSelect: React.FC<ConsistentSelectProps> = ({
   value,
   onChange,
   options,
-  placeholder = 'Selecciona...',
+  placeholder,
   className = 'w-full px-3 py-2 text-sm border border-slate-300 rounded-lg bg-white',
   required = false,
   disabled = false,
 }) => {
+  const { tr } = useI18n();
+  const resolvedPlaceholder = placeholder ?? tr('Selecciona...', 'Select...');
   const normalized: SelectOptionItem[] = options.map((opt) =>
     typeof opt === 'string' ? { value: opt, label: opt } : opt
   );
@@ -43,7 +46,7 @@ export const ConsistentSelect: React.FC<ConsistentSelectProps> = ({
       disabled={disabled}
       className={className}
     >
-      <option value="">{placeholder}</option>
+      <option value="">{resolvedPlaceholder}</option>
       {!hasCurrent && value && <option value={value}>{value}</option>}
       {normalized.map((opt) => (
         <option key={opt.value} value={opt.value}>

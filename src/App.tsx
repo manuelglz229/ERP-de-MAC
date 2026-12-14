@@ -50,6 +50,7 @@ import { TariffsPricingView } from './components/modules/TariffsPricingView';
 import { ActionDropdown } from './components/ui/ActionDropdown';
 import { DidacticProvider, useDidacticMode } from './components/ui/DidacticComponents';
 import { auth, googleProvider, testConnection } from './firebase';
+import { LanguageProvider, LanguageSwitcher, useI18n } from './i18n/I18nContext';
 import {
   deleteDemoDataset,
   fetchPublicCatalogBySlug,
@@ -85,52 +86,62 @@ const EMPTY_DATASET: CatalogDataset = {
 
 interface NavItem {
   id: ModuleId;
-  label: string;
+  labelEs: string;
+  labelEn: string;
   icon: React.ComponentType<{ className?: string }>;
 }
 
 interface NavGroup {
-  groupLabel: string;
+  groupLabelEs: string;
+  groupLabelEn: string;
   items: NavItem[];
 }
 
 const NAV_GROUPS: NavGroup[] = [
   {
-    groupLabel: 'Visión general',
+    groupLabelEs: 'Visión general',
+    groupLabelEn: 'Overview',
     items: [
-      { id: 'dashboard', label: 'Panel de Control', icon: LayoutDashboard },
-      { id: 'search', label: 'Buscador Global', icon: Search },
+      { id: 'dashboard', labelEs: 'Panel de Control', labelEn: 'Dashboard', icon: LayoutDashboard },
+      { id: 'search', labelEs: 'Buscador Global', labelEn: 'Global Search', icon: Search },
     ],
   },
   {
-    groupLabel: 'Catálogo maestro (PIM)',
+    groupLabelEs: 'Catálogo maestro (PIM)',
+    groupLabelEn: 'Master Catalog (PIM)',
     items: [
-      { id: 'products', label: 'Productos', icon: Package },
-      { id: 'categories', label: 'Categorías y Líneas', icon: FolderTree },
-      { id: 'brands', label: 'Marcas y Fabricantes', icon: Award },
-      { id: 'documents', label: 'Documentación', icon: FileText },
+      { id: 'products', labelEs: 'Productos', labelEn: 'Products', icon: Package },
+      { id: 'categories', labelEs: 'Categorías y Líneas', labelEn: 'Categories & Lines', icon: FolderTree },
+      { id: 'brands', labelEs: 'Marcas y Fabricantes', labelEn: 'Brands & Manufacturers', icon: Award },
+      { id: 'documents', labelEs: 'Documentación', labelEn: 'Documentation', icon: FileText },
     ],
   },
   {
-    groupLabel: 'Compras y Ventas',
+    groupLabelEs: 'Compras y Ventas',
+    groupLabelEn: 'Purchasing & Sales',
     items: [
-      { id: 'suppliers', label: 'Proveedores', icon: Truck },
-      { id: 'tariffs', label: 'Tarifas y Precios', icon: Tag },
-      { id: 'commercial', label: 'Red Comercial', icon: Building2 },
+      { id: 'suppliers', labelEs: 'Proveedores', labelEn: 'Suppliers', icon: Truck },
+      { id: 'tariffs', labelEs: 'Tarifas y Precios', labelEn: 'Price Lists & Tariffs', icon: Tag },
+      { id: 'commercial', labelEs: 'Red Comercial', labelEn: 'Commercial Network', icon: Building2 },
     ],
   },
   {
-    groupLabel: 'Canales y Datos',
+    groupLabelEs: 'Canales y Datos',
+    groupLabelEn: 'Channels & Data',
     items: [
-      { id: 'digital_catalogs', label: 'Catálogos Digitales', icon: Globe },
-      { id: 'import_export', label: 'Importar / Exportar', icon: FileSpreadsheet },
-      { id: 'quality_reports', label: 'Calidad e Informes', icon: BarChart3 },
+      { id: 'digital_catalogs', labelEs: 'Catálogos Digitales', labelEn: 'Digital Catalogs', icon: Globe },
+      { id: 'import_export', labelEs: 'Importar / Exportar', labelEn: 'Import / Export', icon: FileSpreadsheet },
+      { id: 'quality_reports', labelEs: 'Calidad e Informes', labelEn: 'Quality & Reports', icon: BarChart3 },
     ],
   },
 ];
 
 const ALL_NAV_ITEMS = NAV_GROUPS.flatMap((g) =>
-  g.items.map((item) => ({ ...item, groupLabel: g.groupLabel }))
+  g.items.map((item) => ({
+    ...item,
+    groupLabelEs: g.groupLabelEs,
+    groupLabelEn: g.groupLabelEn,
+  }))
 );
 
 function extractPublicCatalogSlug(): string | null {
@@ -146,6 +157,7 @@ function extractPublicCatalogSlug(): string | null {
 }
 
 function CatalogLabShell() {
+  const { lang, tr } = useI18n();
   const { didacticMode, setDidacticMode } = useDidacticMode();
   const [publicSlug, setPublicSlug] = useState<string | null>(() => extractPublicCatalogSlug());
   const [publicCatalog, setPublicCatalog] = useState<PublicCatalog | null>(null);
@@ -218,12 +230,17 @@ function CatalogLabShell() {
       setDataset(loaded);
     } catch (err) {
       setDataError(
-        err instanceof Error ? err.message : 'No se pudieron cargar los datos del catálogo.'
+        err instanceof Error
+          ? err.message
+          : tr(
+              'No se pudieron cargar los datos del catálogo.',
+              'Could not load catalog data.'
+            )
       );
     } finally {
       setLoadingData(false);
     }
-  }, [storageMode, user]);
+  }, [storageMode, user, tr]);
 
   useEffect(() => {
     if (!publicSlug && storageMode !== 'none') {
@@ -242,16 +259,42 @@ function CatalogLabShell() {
   const enterCloudWithUser = async (signedUser: User) => {
     if (!signedUser.emailVerified) {
       setAuthError(
-        'Tu cuenta de Google aún no tiene el correo verificado. Verifica tu cuenta o entra en modo local.'
+        tr(
+          'Tu cuenta de Google aún no tiene el correo verificado. Verifica tu cuenta o entra en modo local.',
+          'Your Google account email is not verified yet. Please verify your account or enter local mode.'
+        )
       );
       return;
     }
     setAuthError('');
     setDataError('');
-    setCatalogStorageMode('cloud');
-    setStorageMode('cloud');
-    setAppMode('landing');
-    void testConnection();
+    setAuthBusy(true);
+    try {
+      await signedUser.getIdToken(true);
+      await testConnection();
+      setCatalogStorageMode('cloud');
+      setStorageMode('cloud');
+      setAppMode('landing');
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      if (msg.toLowerCase().includes('permission') || msg.toLowerCase().includes('insufficient')) {
+        setAuthError(
+          tr(
+            'Firestore rechazó el acceso con esta sesión. Vuelve a iniciar sesión o entra en modo local.',
+            'Firestore denied access for this session. Please sign in again or enter local mode.'
+          )
+        );
+      } else {
+        setAuthError(
+          tr(
+            `No se pudo verificar la conexión con Firestore: ${msg}`,
+            `Could not verify Firestore connection: ${msg}`
+          )
+        );
+      }
+    } finally {
+      setAuthBusy(false);
+    }
   };
 
   const handleCloudSignIn = async () => {
@@ -262,7 +305,10 @@ function CatalogLabShell() {
       setUser(cred.user);
       await enterCloudWithUser(cred.user);
     } catch (err) {
-      const msg = err instanceof Error ? err.message : 'Error al iniciar sesión con Google.';
+      const msg =
+        err instanceof Error
+          ? err.message
+          : tr('Error al iniciar sesión con Google.', 'Error signing in with Google.');
       if (!msg.includes('popup-closed-by-user')) {
         setAuthError(msg);
       }
@@ -309,7 +355,9 @@ function CatalogLabShell() {
     if (publicLoading) {
       return (
         <div className="min-h-screen bg-slate-50 flex items-center justify-center p-6">
-          <div className="text-sm text-slate-600">Cargando catálogo digital...</div>
+          <div className="text-sm text-slate-600">
+            {tr('Cargando catálogo digital...', 'Loading digital catalog...')}
+          </div>
         </div>
       );
     }
@@ -318,16 +366,21 @@ function CatalogLabShell() {
         <div className="min-h-screen bg-slate-50 flex items-center justify-center p-6">
           <div className="max-w-md w-full bg-white border border-slate-200 rounded-xl p-6 text-center space-y-4">
             <Globe className="w-8 h-8 text-slate-400 mx-auto" />
-            <h1 className="text-lg font-bold text-slate-900">Catálogo no disponible</h1>
+            <h1 className="text-lg font-bold text-slate-900">
+              {tr('Catálogo no disponible', 'Catalog unavailable')}
+            </h1>
             <p className="text-sm text-slate-600">
-              Este catálogo digital no existe o ha sido despublicado.
+              {tr(
+                'Este catálogo digital no existe o ha sido despublicado.',
+                'This digital catalog does not exist or has been unpublished.'
+              )}
             </p>
             <button
               type="button"
               onClick={exitPublicView}
               className="px-4 py-2 text-sm font-medium text-white bg-slate-900 rounded-lg"
             >
-              Ir a CatalogLab
+              {tr('Ir a CatalogLab', 'Go to CatalogLab')}
             </button>
           </div>
         </div>
@@ -341,26 +394,35 @@ function CatalogLabShell() {
     return (
       <div className="min-h-screen bg-slate-50 flex flex-col">
         <header className="bg-white border-b border-slate-200 px-6 py-4">
-          <div className="max-w-5xl mx-auto flex items-center justify-between gap-6">
+          <div className="max-w-5xl mx-auto flex items-center justify-between gap-4">
             <span className="text-lg font-bold tracking-tight text-slate-900 font-display">
               CatalogLab
             </span>
-            <span className="text-xs text-slate-500">
-              PIM Comercial · Código EAN-13 · Escáner QR
-            </span>
+            <div className="flex items-center gap-4">
+              <span className="hidden sm:inline text-xs text-slate-500">
+                {tr(
+                  'PIM Comercial · Código EAN-13 · Escáner QR',
+                  'Commercial PIM · EAN-13 Barcode · QR Scanner'
+                )}
+              </span>
+              <LanguageSwitcher />
+            </div>
           </div>
         </header>
 
         <main className="flex-1 max-w-5xl w-full mx-auto px-6 py-10 lg:py-16 flex flex-col justify-center gap-8">
           <div className="space-y-3 max-w-2xl">
             <p className="text-xs font-medium text-slate-500">
-              Selección de entorno de trabajo
+              {tr('Selección de entorno de trabajo', 'Workspace environment selection')}
             </p>
             <h1 className="text-3xl sm:text-4xl font-bold text-slate-900 tracking-tight leading-tight text-balance">
-              Elige cómo quieres iniciar CatalogLab
+              {tr('Elige cómo quieres iniciar CatalogLab', 'Choose how to launch CatalogLab')}
             </h1>
             <p className="text-sm sm:text-base text-slate-600 leading-relaxed">
-              Puedes acceder con tu cuenta de Google en modo nube para compartir catálogo entre ordenador y móvil, o entrar en modo local desde este navegador sin permisos externos.
+              {tr(
+                'Puedes acceder con tu cuenta de Google en modo nube para compartir catálogo entre ordenador y móvil, o entrar en modo local desde este navegador sin permisos externos.',
+                'You can sign in with your Google account in cloud mode to share catalogs across desktop and mobile, or enter browser local mode without external permissions.'
+              )}
             </p>
           </div>
 
@@ -370,25 +432,28 @@ function CatalogLabShell() {
               <div className="space-y-3">
                 <div className="flex items-center justify-between gap-3">
                   <span className="text-xs font-medium text-blue-700">
-                    Opción 1 · Modo normal (Con cuenta)
+                    {tr('Opción 1 · Modo normal (Con cuenta)', 'Option 1 · Standard mode (Account)')}
                   </span>
                   <Cloud className="w-5 h-5 text-blue-700 shrink-0" />
                 </div>
 
                 <h2 className="text-xl font-bold text-slate-900">
-                  Cuenta Google · Base de datos nube
+                  {tr('Cuenta Google · Base de datos nube', 'Google Account · Cloud database')}
                 </h2>
 
                 <p className="text-sm text-slate-600 leading-relaxed">
-                  Guarda tus productos, tarifas y códigos en Firestore bajo tu usuario para poder escanear desde otro dispositivo o teléfono móvil con datos sincronizados.
+                  {tr(
+                    'Guarda tus productos, tarifas y códigos en Firestore bajo tu usuario para poder escanear desde otro dispositivo o teléfono móvil con datos sincronizados.',
+                    'Save your products, price lists, and codes in Firestore under your account so you can scan from another device or phone with synced data.'
+                  )}
                 </p>
 
                 <p className="text-xs text-slate-500 pt-1">
-                  Autenticación Google
+                  {tr('Autenticación Google', 'Google sign-in')}
                   <span aria-hidden="true"> · </span>
-                  Persistencia en la nube
+                  {tr('Persistencia en la nube', 'Cloud persistence')}
                   <span aria-hidden="true"> · </span>
-                  Multidispositivo
+                  {tr('Multidispositivo', 'Multi-device')}
                 </p>
 
                 {authError && (
@@ -401,14 +466,14 @@ function CatalogLabShell() {
               <div className="space-y-2.5">
                 {authLoading ? (
                   <div className="w-full min-h-[48px] flex items-center justify-center text-xs text-slate-500 border border-slate-200 rounded-xl">
-                    Comprobando sesión de Google...
+                    {tr('Comprobando sesión de Google...', 'Checking Google session...')}
                   </div>
                 ) : user ? (
                   <>
                     <div className="px-3.5 py-2.5 bg-blue-50/70 border border-blue-200 rounded-xl flex items-center gap-2 text-xs text-blue-950">
                       <ShieldCheck className="w-4 h-4 text-blue-700 shrink-0" />
                       <span className="truncate">
-                        Sesión detectada: <strong>{user.email}</strong>
+                        {tr('Sesión detectada:', 'Session detected:')} <strong>{user.email}</strong>
                       </span>
                     </div>
                     <button
@@ -416,7 +481,7 @@ function CatalogLabShell() {
                       onClick={() => void enterCloudWithUser(user)}
                       className="w-full min-h-[48px] px-5 py-3 text-sm font-semibold text-white bg-blue-700 hover:bg-blue-800 rounded-xl transition-colors"
                     >
-                      Entrar en modo nube con esta cuenta
+                      {tr('Entrar en modo nube con esta cuenta', 'Enter cloud mode with this account')}
                     </button>
                     <div className="grid grid-cols-2 gap-2">
                       <button
@@ -425,14 +490,14 @@ function CatalogLabShell() {
                         onClick={() => void handleCloudSignIn()}
                         className="px-3 py-2 text-xs font-medium text-slate-700 bg-slate-100 hover:bg-slate-200 rounded-lg transition-colors"
                       >
-                        Cambiar de cuenta
+                        {tr('Cambiar de cuenta', 'Switch account')}
                       </button>
                       <button
                         type="button"
                         onClick={() => void handleSignOut()}
                         className="px-3 py-2 text-xs font-medium text-slate-700 bg-slate-100 hover:bg-slate-200 rounded-lg transition-colors"
                       >
-                        Cerrar sesión
+                        {tr('Cerrar sesión', 'Sign out')}
                       </button>
                     </div>
                   </>
@@ -443,7 +508,9 @@ function CatalogLabShell() {
                     onClick={() => void handleCloudSignIn()}
                     className="w-full min-h-[48px] px-5 py-3 text-sm font-semibold text-white bg-blue-700 hover:bg-blue-800 rounded-xl transition-colors disabled:opacity-60"
                   >
-                    {authBusy ? 'Abriendo Google...' : 'Iniciar sesión con Google (Modo nube)'}
+                    {authBusy
+                      ? tr('Abriendo Google...', 'Opening Google...')
+                      : tr('Iniciar sesión con Google (Modo nube)', 'Sign in with Google (Cloud mode)')}
                   </button>
                 )}
               </div>
@@ -454,25 +521,28 @@ function CatalogLabShell() {
               <div className="space-y-3">
                 <div className="flex items-center justify-between gap-3">
                   <span className="text-xs font-medium text-slate-500">
-                    Opción 2 · Modo local (Demo rápida)
+                    {tr('Opción 2 · Modo local (Demo rápida)', 'Option 2 · Local mode (Quick sandbox)')}
                   </span>
                   <HardDrive className="w-5 h-5 text-slate-700 shrink-0" />
                 </div>
 
                 <h2 className="text-xl font-bold text-slate-900">
-                  Entorno local en este navegador
+                  {tr('Entorno local en este navegador', 'Local browser workspace')}
                 </h2>
 
                 <p className="text-sm text-slate-600 leading-relaxed">
-                  Entra directo sin cuenta ni base de datos externa para crear fichas, generar SKU, EAN-13 y QR descargables sin errores de permisos. Ideal para pruebas en un mismo equipo.
+                  {tr(
+                    'Entra directo sin cuenta ni base de datos externa para crear fichas, generar SKU, EAN-13 y QR descargables sin errores de permisos. Ideal para pruebas en un mismo equipo.',
+                    'Jump straight in without an account or external database to create product sheets, generate SKUs, EAN-13 barcodes, and downloadable QR codes with zero permission errors.'
+                  )}
                 </p>
 
                 <p className="text-xs text-slate-500 pt-1">
-                  Acceso inmediato
+                  {tr('Acceso inmediato', 'Instant access')}
                   <span aria-hidden="true"> · </span>
-                  Datos guardados en localStorage
+                  {tr('Datos guardados en localStorage', 'Saved in localStorage')}
                   <span aria-hidden="true"> · </span>
-                  Escáner QR por webcam
+                  {tr('Escáner QR por webcam', 'Webcam QR scanner')}
                 </p>
               </div>
 
@@ -481,7 +551,7 @@ function CatalogLabShell() {
                 onClick={enterLocalMode}
                 className="w-full min-h-[48px] px-5 py-3 text-sm font-semibold text-white bg-slate-900 hover:bg-slate-800 rounded-xl transition-colors"
               >
-                Entrar en modo local (sin cuenta)
+                {tr('Entrar en modo local (sin cuenta)', 'Enter local mode (no account)')}
               </button>
             </section>
           </div>
@@ -530,9 +600,9 @@ function CatalogLabShell() {
   const renderNavGroups = (onAfterClick?: () => void) => (
     <div className="space-y-5">
       {NAV_GROUPS.map((group) => (
-        <div key={group.groupLabel}>
+        <div key={group.groupLabelEs}>
           <p className="px-3 mb-1.5 text-[11px] font-semibold text-slate-400 uppercase tracking-wider">
-            {group.groupLabel}
+            {lang === 'en' ? group.groupLabelEn : group.groupLabelEs}
           </p>
           <div className="space-y-0.5">
             {group.items.map((item) => {
@@ -553,7 +623,7 @@ function CatalogLabShell() {
                   }`}
                 >
                   <Icon className="w-4 h-4 shrink-0" />
-                  <span className="truncate">{item.label}</span>
+                  <span className="truncate">{lang === 'en' ? item.labelEn : item.labelEs}</span>
                 </button>
               );
             })}
@@ -575,10 +645,10 @@ function CatalogLabShell() {
     >
       <span className="inline-flex items-center gap-2 font-medium">
         <BookOpen className="w-3.5 h-3.5 shrink-0" />
-        Modo didáctico
+        {tr('Modo didáctico', 'Guided tips')}
       </span>
       <span className={`font-semibold ${didacticMode ? 'text-blue-700' : 'text-slate-400'}`}>
-        {didacticMode ? 'Activo' : 'Oculto'}
+        {didacticMode ? tr('Activo', 'On') : tr('Oculto', 'Off')}
       </span>
     </button>
   );
@@ -596,7 +666,7 @@ function CatalogLabShell() {
       >
         <span className="inline-flex items-center gap-2">
           <Settings className="w-3.5 h-3.5 shrink-0" />
-          Configuración
+          {tr('Configuración', 'Settings')}
         </span>
       </button>
       <button
@@ -609,13 +679,15 @@ function CatalogLabShell() {
       >
         <span className="inline-flex items-center gap-2">
           <Camera className="w-3.5 h-3.5 shrink-0" />
-          Modo cliente (Escáner)
+          {tr('Modo cliente (Escáner)', 'Customer mode (Scanner)')}
         </span>
       </button>
 
       <div className="min-w-0 pt-1">
         <p className="text-xs font-medium text-slate-900 truncate">
-          {storageMode === 'cloud' ? 'Modo normal (Nube)' : 'Modo local (Navegador)'}
+          {storageMode === 'cloud'
+            ? tr('Modo normal (Nube)', 'Standard mode (Cloud)')
+            : tr('Modo local (Navegador)', 'Local mode (Browser)')}
         </p>
         <p className="text-[11px] text-slate-500 truncate">{activeUserEmail}</p>
       </div>
@@ -629,7 +701,7 @@ function CatalogLabShell() {
           }}
           className="px-2.5 py-1.5 text-xs font-medium text-slate-700 bg-slate-100 hover:bg-slate-200 rounded-lg transition-colors truncate"
         >
-          Roles
+          {tr('Roles', 'Roles')}
         </button>
         <button
           type="button"
@@ -641,7 +713,7 @@ function CatalogLabShell() {
           className="inline-flex items-center justify-center gap-1 px-2.5 py-1.5 text-xs font-medium text-slate-700 bg-slate-100 hover:bg-slate-200 rounded-lg transition-colors truncate"
         >
           <ArrowLeftRight className="w-3 h-3 shrink-0" />
-          Modo
+          {tr('Modo', 'Mode')}
         </button>
       </div>
 
@@ -655,7 +727,7 @@ function CatalogLabShell() {
           className="w-full inline-flex items-center justify-center gap-1.5 px-2.5 py-1.5 text-xs font-medium text-slate-600 hover:text-slate-900 bg-slate-50 hover:bg-slate-100 border border-slate-200 rounded-lg transition-colors"
         >
           <LogOut className="w-3.5 h-3.5 shrink-0" />
-          Cerrar sesión
+          {tr('Cerrar sesión', 'Sign out')}
         </button>
       )}
     </div>
@@ -672,7 +744,9 @@ function CatalogLabShell() {
           </span>
           <span className="text-[11px] text-slate-400 block truncate">
             {dataset.workspace?.companyName ||
-              (storageMode === 'local' ? 'Modo local · Navegador' : activeUserEmail)}
+              (storageMode === 'local'
+                ? tr('Modo local · Navegador', 'Local mode · Browser')
+                : activeUserEmail)}
           </span>
         </div>
 
@@ -703,62 +777,67 @@ function CatalogLabShell() {
       {/* Main Content */}
       <div className="flex-1 min-w-0 flex flex-col">
         {/* Top Bar Contract */}
-        <header className="bg-white border-b border-slate-200 px-6 py-3 flex items-center justify-between gap-6 sticky top-0 z-20">
+        <header className="bg-white border-b border-slate-200 px-6 py-3 flex items-center justify-between gap-4 sticky top-0 z-20">
           <div className="flex items-center gap-3 min-w-0">
             <button
               type="button"
               onClick={() => setMobileMenuOpen(true)}
               className="lg:hidden p-1.5 text-slate-600 hover:bg-slate-100 rounded-lg"
-              aria-label="Abrir menú"
+              aria-label={tr('Abrir menú', 'Open menu')}
             >
               <Menu className="w-5 h-5" />
             </button>
             <div className="flex items-center gap-2 text-sm min-w-0">
-              <span className="text-slate-400 whitespace-nowrap hidden sm:inline">{activeNav.groupLabel}</span>
+              <span className="text-slate-400 whitespace-nowrap hidden sm:inline">
+                {lang === 'en' ? activeNav.groupLabelEn : activeNav.groupLabelEs}
+              </span>
               <span className="text-slate-300 hidden sm:inline">/</span>
-              <span className="font-semibold text-slate-900 truncate">{activeNav.label}</span>
+              <span className="font-semibold text-slate-900 truncate">
+                {lang === 'en' ? activeNav.labelEn : activeNav.labelEs}
+              </span>
             </div>
           </div>
 
           <div className="flex items-center gap-2 shrink-0">
+            <LanguageSwitcher />
             <ActionDropdown
-              label="Ir a módulo"
+              label={tr('Ir a módulo', 'Go to module')}
               icon={Compass}
               size="sm"
               groups={[
                 {
-                  groupLabel: 'Consultas rápidas',
+                  groupLabel: tr('Consultas rápidas', 'Quick lookup'),
                   items: [
                     {
                       id: 'nav-search',
-                      label: 'Buscador global',
-                      description: 'Localiza SKU, marcas o clientes',
+                      label: tr('Buscador global', 'Global search'),
+                      description: tr('Localiza SKU, marcas o clientes', 'Find SKUs, brands, or clients'),
                       icon: Search,
                       onClick: () => setActiveModule('search'),
                     },
                     {
                       id: 'nav-audit',
-                      label: 'Calidad y auditoría',
-                      description: 'Revisa fichas incompletas y log',
+                      label: tr('Calidad y auditoría', 'Quality & audit'),
+                      description: tr('Revisa fichas incompletas y log', 'Review incomplete items and logs'),
                       icon: BarChart3,
                       onClick: () => setActiveModule('quality_reports'),
                     },
                   ],
                 },
                 {
-                  groupLabel: 'Datos y canales',
+                  groupLabel: tr('Datos y canales', 'Data & channels'),
                   items: [
                     {
                       id: 'nav-import',
-                      label: 'Importar / Exportar',
-                      description: 'Carga masiva o descargas Excel',
+                      label: tr('Importar / Exportar', 'Import / Export'),
+                      description: tr('Carga masiva o descargas Excel', 'Bulk upload or Excel exports'),
                       icon: FileSpreadsheet,
                       onClick: () => setActiveModule('import_export'),
                     },
                     {
                       id: 'nav-catalogs',
-                      label: 'Catálogos digitales',
-                      description: 'Publicar web comercial y QR',
+                      label: tr('Catálogos digitales', 'Digital catalogs'),
+                      description: tr('Publicar web comercial y QR', 'Publish commercial web & QR'),
                       icon: Globe,
                       onClick: () => setActiveModule('digital_catalogs'),
                     },
@@ -778,15 +857,15 @@ function CatalogLabShell() {
                 onClick={() => void refreshDataset()}
                 className="font-semibold hover:underline shrink-0"
               >
-                Reintentar
+                {tr('Reintentar', 'Retry')}
               </button>
             </div>
           )}
           {loadingData && dataset.products.length === 0 && dataset.categories.length === 0 ? (
             <div className="py-20 text-center text-sm text-slate-500">
               {storageMode === 'cloud'
-                ? 'Cargando entorno en la nube...'
-                : 'Cargando entorno local...'}
+                ? tr('Cargando entorno en la nube...', 'Loading cloud environment...')
+                : tr('Cargando entorno local...', 'Loading local environment...')}
             </div>
           ) : (
             <>
@@ -859,10 +938,12 @@ function CatalogLabShell() {
 
 export default function App() {
   return (
-    <ErrorBoundary>
-      <DidacticProvider>
-        <CatalogLabShell />
-      </DidacticProvider>
-    </ErrorBoundary>
+    <LanguageProvider>
+      <ErrorBoundary>
+        <DidacticProvider>
+          <CatalogLabShell />
+        </DidacticProvider>
+      </ErrorBoundary>
+    </LanguageProvider>
   );
 }

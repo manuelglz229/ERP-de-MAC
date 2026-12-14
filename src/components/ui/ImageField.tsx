@@ -1,5 +1,6 @@
 import React, { useId, useRef, useState } from 'react';
 import { Image as ImageIcon, Link2, Trash2, Upload } from 'lucide-react';
+import { useI18n } from '../../i18n/I18nContext';
 import { compressImageFileToDataUrl, type ImageUploadOptions } from '../../utils/imageUpload';
 import { sanitizeMediaSrc } from '../../utils/urlSecurity';
 
@@ -28,9 +29,17 @@ export const ImageField: React.FC<ImageFieldProps> = ({
   uploadOptions,
   compact = false,
   aspectClass = 'w-20 h-20',
-  placeholder = 'https://... o /src/assets/images/...',
-  helperText = 'Sube una fotografía desde tu equipo (JPG, PNG, WebP) o pega una URL.',
+  placeholder,
+  helperText,
 }) => {
+  const { tr } = useI18n();
+  const resolvedPlaceholder = placeholder ?? tr('https://... o /src/assets/images/...', 'https://... or /src/assets/images/...');
+  const resolvedHelperText =
+    helperText ??
+    tr(
+      'Sube una fotografía desde tu equipo (JPG, PNG, WebP) o pega una URL.',
+      'Upload a photo from your device (JPG, PNG, WebP) or paste a URL.'
+    );
   const inputId = useId();
   const fileRef = useRef<HTMLInputElement | null>(null);
   const [showUrlInput, setShowUrlInput] = useState(false);
@@ -46,7 +55,11 @@ export const ImageField: React.FC<ImageFieldProps> = ({
       onChange(dataUrl);
       setShowUrlInput(false);
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'No se pudo cargar la fotografía.');
+      setError(
+        err instanceof Error
+          ? err.message
+          : tr('No se pudo cargar la fotografía.', 'Could not load the image.')
+      );
     } finally {
       setUploading(false);
       if (fileRef.current) fileRef.current.value = '';
@@ -60,7 +73,12 @@ export const ImageField: React.FC<ImageFieldProps> = ({
         <div className="flex items-center gap-2">
           <div className="w-10 h-10 rounded-md border border-slate-200 bg-slate-50 overflow-hidden flex items-center justify-center shrink-0">
             {sanitizeMediaSrc(value) ? (
-              <img src={sanitizeMediaSrc(value)} alt="Vista previa" referrerPolicy="no-referrer" className="w-full h-full object-cover" />
+              <img
+                src={sanitizeMediaSrc(value)}
+                alt={tr('Vista previa', 'Preview')}
+                referrerPolicy="no-referrer"
+                className="w-full h-full object-cover"
+              />
             ) : (
               <ImageIcon className="w-4 h-4 text-slate-400" />
             )}
@@ -70,7 +88,11 @@ export const ImageField: React.FC<ImageFieldProps> = ({
             className="inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-medium text-slate-700 bg-white border border-slate-300 hover:bg-slate-50 rounded-md cursor-pointer whitespace-nowrap"
           >
             <Upload className="w-3.5 h-3.5" />
-            {uploading ? 'Procesando...' : value ? 'Cambiar foto' : 'Subir foto'}
+            {uploading
+              ? tr('Procesando...', 'Processing...')
+              : value
+                ? tr('Cambiar foto', 'Change photo')
+                : tr('Subir foto', 'Upload photo')}
           </label>
           <input
             ref={fileRef}
@@ -83,7 +105,7 @@ export const ImageField: React.FC<ImageFieldProps> = ({
           <button
             type="button"
             onClick={() => setShowUrlInput((s) => !s)}
-            title="Usar enlace URL"
+            title={tr('Usar enlace URL', 'Use URL link')}
             className={`p-1.5 rounded-md border text-xs ${
               showUrlInput
                 ? 'border-slate-900 bg-slate-900 text-white'
@@ -96,7 +118,7 @@ export const ImageField: React.FC<ImageFieldProps> = ({
             <button
               type="button"
               onClick={() => onChange('')}
-              title="Quitar imagen"
+              title={tr('Quitar imagen', 'Remove image')}
               className="p-1.5 text-slate-400 hover:text-rose-600 rounded-md hover:bg-rose-50"
             >
               <Trash2 className="w-3.5 h-3.5" />
@@ -119,10 +141,10 @@ export const ImageField: React.FC<ImageFieldProps> = ({
                 setError('');
                 onChange(raw);
               } else {
-                setError('Solo se permiten enlaces http(s):// válidos.');
+                setError(tr('Solo se permiten enlaces http(s):// válidos.', 'Only valid http(s):// links are allowed.'));
               }
             }}
-            placeholder={placeholder}
+            placeholder={resolvedPlaceholder}
             className="w-full px-2.5 py-1 text-xs border border-slate-300 rounded-md bg-white"
           />
         )}
@@ -150,7 +172,7 @@ export const ImageField: React.FC<ImageFieldProps> = ({
           {sanitizeMediaSrc(value) ? (
             <img
               src={sanitizeMediaSrc(value)}
-              alt={label || 'Imagen seleccionada'}
+              alt={label || tr('Imagen seleccionada', 'Selected image')}
               referrerPolicy="no-referrer"
               className="w-full h-full object-cover"
             />
@@ -166,7 +188,11 @@ export const ImageField: React.FC<ImageFieldProps> = ({
               className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-white bg-slate-900 hover:bg-slate-800 rounded-lg cursor-pointer whitespace-nowrap"
             >
               <Upload className="w-3.5 h-3.5" />
-              {uploading ? 'Optimizando imagen...' : value ? 'Subir otra foto' : 'Subir archivo de foto'}
+              {uploading
+                ? tr('Optimizando imagen...', 'Optimizing image...')
+                : value
+                  ? tr('Subir otra foto', 'Upload another photo')
+                  : tr('Subir archivo de foto', 'Upload photo file')}
             </label>
             <input
               ref={fileRef}
@@ -182,7 +208,7 @@ export const ImageField: React.FC<ImageFieldProps> = ({
               className="inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-medium text-slate-700 bg-white border border-slate-300 hover:bg-slate-100 rounded-lg whitespace-nowrap"
             >
               <Link2 className="w-3.5 h-3.5" />
-              {showUrlInput ? 'Ocultar URL' : 'Usar enlace URL'}
+              {showUrlInput ? tr('Ocultar URL', 'Hide URL') : tr('Usar enlace URL', 'Use URL link')}
             </button>
             {value && (
               <button
@@ -191,11 +217,11 @@ export const ImageField: React.FC<ImageFieldProps> = ({
                 className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-medium text-rose-700 bg-rose-50 hover:bg-rose-100 rounded-lg whitespace-nowrap"
               >
                 <Trash2 className="w-3.5 h-3.5" />
-                Quitar
+                {tr('Quitar', 'Remove')}
               </button>
             )}
           </div>
-          <p className="text-[11px] text-slate-500">{helperText}</p>
+          <p className="text-[11px] text-slate-500">{resolvedHelperText}</p>
         </div>
       </div>
 
@@ -215,17 +241,19 @@ export const ImageField: React.FC<ImageFieldProps> = ({
               setError('');
               onChange(raw);
             } else {
-              setError('Solo se permiten enlaces http(s):// válidos.');
+              setError(tr('Solo se permiten enlaces http(s):// válidos.', 'Only valid http(s):// links are allowed.'));
             }
           }}
-          placeholder={placeholder}
+          placeholder={resolvedPlaceholder}
           className="w-full px-3 py-2 text-xs border border-slate-300 rounded-lg bg-white"
         />
       )}
 
       {presets && presets.length > 0 && (
         <div className="flex flex-wrap items-center gap-1.5">
-          <span className="text-[11px] text-slate-500 mr-1">Galería sugerida:</span>
+          <span className="text-[11px] text-slate-500 mr-1">
+            {tr('Galería sugerida:', 'Suggested gallery:')}
+          </span>
           {presets.map((img) => (
             <button
               key={img.url}

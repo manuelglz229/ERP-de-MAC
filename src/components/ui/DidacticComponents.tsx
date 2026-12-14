@@ -1,5 +1,6 @@
 import React, { createContext, useContext, useEffect, useRef, useState } from 'react';
 import { BookOpen, ChevronDown, ChevronUp, HelpCircle } from 'lucide-react';
+import { useI18n } from '../../i18n/I18nContext';
 
 interface DidacticContextValue {
   didacticMode: boolean;
@@ -56,6 +57,7 @@ export const ModuleGuideBanner: React.FC<ModuleGuideBannerProps> = ({
   takeaways,
   workplaceTip,
 }) => {
+  const { tr } = useI18n();
   const { didacticMode } = useDidacticMode();
   const [collapsed, setCollapsed] = useState(false);
 
@@ -76,11 +78,11 @@ export const ModuleGuideBanner: React.FC<ModuleGuideBannerProps> = ({
         >
           {collapsed ? (
             <>
-              Ver guía <ChevronDown className="w-3.5 h-3.5" />
+              {tr('Ver guía', 'Show guide')} <ChevronDown className="w-3.5 h-3.5" />
             </>
           ) : (
             <>
-              Ocultar <ChevronUp className="w-3.5 h-3.5" />
+              {tr('Ocultar', 'Hide')} <ChevronUp className="w-3.5 h-3.5" />
             </>
           )}
         </button>
@@ -101,7 +103,7 @@ export const ModuleGuideBanner: React.FC<ModuleGuideBannerProps> = ({
           </div>
           {workplaceTip && (
             <p className="text-[11px] text-slate-500">
-              <strong className="text-slate-700">En empresa real:</strong> {workplaceTip}
+              <strong className="text-slate-700">{tr('En empresa real:', 'In practice:')}</strong> {workplaceTip}
             </p>
           )}
         </div>
@@ -117,6 +119,7 @@ interface FieldHintProps {
 }
 
 export const FieldHint: React.FC<FieldHintProps> = ({ title, explanation, example }) => {
+  const { tr } = useI18n();
   const { didacticMode } = useDidacticMode();
   const [open, setOpen] = useState(false);
   const ref = useRef<HTMLSpanElement>(null);
@@ -141,7 +144,7 @@ export const FieldHint: React.FC<FieldHintProps> = ({ title, explanation, exampl
           e.stopPropagation();
           setOpen((prev) => !prev);
         }}
-        title={`¿Qué es ${title}?`}
+        title={tr(`¿Qué es ${title}?`, `What is ${title}?`)}
         className="text-slate-400 hover:text-blue-700 transition-colors focus:outline-none"
       >
         <HelpCircle className="w-3.5 h-3.5" />
@@ -151,7 +154,9 @@ export const FieldHint: React.FC<FieldHintProps> = ({ title, explanation, exampl
           <p className="text-xs font-semibold text-white">{title}</p>
           <p className="text-[11px] text-slate-200 mt-1 leading-relaxed">{explanation}</p>
           {example && (
-            <p className="text-[11px] font-mono text-blue-300 mt-1.5">Ej.: {example}</p>
+            <p className="text-[11px] font-mono text-blue-300 mt-1.5">
+              {tr('Ej.:', 'Ex:')} {example}
+            </p>
           )}
         </div>
       )}
