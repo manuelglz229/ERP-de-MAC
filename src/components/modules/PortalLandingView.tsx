@@ -47,9 +47,14 @@ export const PortalLandingView: React.FC<PortalLandingViewProps> = ({
       {/* Top Bar Contract */}
       <header className="bg-white border-b border-slate-200 px-6 py-4">
         <div className="max-w-6xl mx-auto flex items-center justify-between gap-6">
-          <span className="text-lg font-bold tracking-tight text-slate-900 font-display whitespace-nowrap shrink-0">
-            CatalogLab
-          </span>
+          <div className="flex items-center gap-2">
+            <span className="text-lg font-bold tracking-tight text-slate-900 font-display whitespace-nowrap shrink-0">
+              CatalogLab
+            </span>
+            <span className="px-2 py-0.5 text-[10px] font-mono font-medium bg-blue-50 text-blue-700 border border-blue-200 rounded-md">
+              v1.0.1
+            </span>
+          </div>
 
           <div className="hidden sm:flex items-center gap-2 text-xs text-slate-500 min-w-0 truncate">
             {isLocal ? (
