@@ -20,7 +20,7 @@ service cloud.firestore {
     }
 
     function isSignedIn() {
-      return request.auth != null && ('email_verified' in request.auth.token) && request.auth.token.email_verified == true;
+      return request.auth != null;
     }
 
     function isOptString(data, key, maxLen) {
