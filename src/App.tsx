@@ -256,6 +256,23 @@ function CatalogLabShell() {
     setAppMode('landing');
   };
 
+  const enterPublicScannerMode = async () => {
+    setAuthError('');
+    setDataError('');
+    setCatalogStorageMode('local');
+    setStorageMode('local');
+    try {
+      const ds = await loadAllCatalogData('local_sandbox');
+      if (ds.products.length === 0) {
+        await seedCommercialDataset();
+      }
+    } catch {
+      // ignore
+    }
+    await refreshDataset();
+    setAppMode('client');
+  };
+
   const enterCloudWithUser = async (signedUser: User) => {
     if (!signedUser.emailVerified) {
       setAuthError(
@@ -552,6 +569,38 @@ function CatalogLabShell() {
                 className="w-full min-h-[48px] px-5 py-3 text-sm font-semibold text-white bg-slate-900 hover:bg-slate-800 rounded-xl transition-colors"
               >
                 {tr('Entrar en modo local (sin cuenta)', 'Enter local mode (no account)')}
+              </button>
+            </section>
+
+            {/* Option C: Public Scanner / QR lookup without login */}
+            <section className="bg-white border border-slate-200 rounded-2xl p-6 sm:p-8 flex flex-col justify-between gap-6 md:col-span-2">
+              <div className="space-y-3">
+                <div className="flex items-center justify-between gap-3">
+                  <span className="text-xs font-medium text-emerald-700">
+                    {tr('Opción 3 · Acceso público instantáneo', 'Option 3 · Instant public access')}
+                  </span>
+                  <Camera className="w-5 h-5 text-emerald-700 shrink-0" />
+                </div>
+
+                <h2 className="text-xl font-bold text-slate-900">
+                  {tr('Escanear QR y códigos de barras (Sin iniciar sesión)', 'Scan QR & barcodes (No sign-in required)')}
+                </h2>
+
+                <p className="text-sm text-slate-600 leading-relaxed">
+                  {tr(
+                    'Entra al instante al escáner de productos por cámara y consulta de códigos EAN-13 / QR sin necesidad de iniciar sesión ni crear cuenta.',
+                    'Instantly open the camera product scanner and EAN-13 / QR barcode lookup without signing in or creating an account.'
+                  )}
+                </p>
+              </div>
+
+              <button
+                type="button"
+                onClick={() => void enterPublicScannerMode()}
+                className="w-full min-h-[48px] px-5 py-3 text-sm font-semibold text-white bg-emerald-700 hover:bg-emerald-800 rounded-xl transition-colors inline-flex items-center justify-center gap-2"
+              >
+                <Camera className="w-4 h-4" />
+                <span>{tr('Abrir escáner público (Sin cuenta)', 'Open public scanner (No account)')}</span>
               </button>
             </section>
           </div>
