@@ -262,10 +262,7 @@ function CatalogLabShell() {
     setCatalogStorageMode('local');
     setStorageMode('local');
     try {
-      const ds = await loadAllCatalogData('local_sandbox');
-      if (ds.products.length === 0) {
-        await seedCommercialDataset();
-      }
+      await loadAllCatalogData('local_sandbox');
     } catch {
       // ignore
     }
