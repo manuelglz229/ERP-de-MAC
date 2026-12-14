@@ -1,7 +1,8 @@
-import React, { useMemo, useState } from 'react';
-import { ArrowLeft, Mail, Package, Search, X } from 'lucide-react';
+import React, { useEffect, useMemo, useState } from 'react';
+import { ArrowLeft, Download, Lock, Mail, Package, Search, UserCheck, X } from 'lucide-react';
 import { LanguageSwitcher, useI18n } from '../../i18n/I18nContext';
 import type { PublicCatalog, PublicCatalogProductSnapshot } from '../../types/catalog';
+import { exportCatalogToPdf } from '../../utils/catalogPdf';
 import { computePriceWithVat, formatCurrency } from '../../utils/formatters';
 import { sanitizeMediaSrc } from '../../utils/urlSecurity';
 
@@ -16,11 +17,21 @@ export const PublicCatalogPage: React.FC<PublicCatalogPageProps> = ({
   isPreview = false,
   onExitPublicView,
 }) => {
-  const { tr } = useI18n();
+  const { lang, tr } = useI18n();
   const [searchTerm, setSearchTerm] = useState('');
   const [activeSectionId, setActiveSectionId] = useState<string>('all');
   const [selectedItem, setSelectedItem] = useState<PublicCatalogProductSnapshot | null>(null);
   const [selectedVariantId, setSelectedVariantId] = useState<string>('');
+  const [pdfBusy, setPdfBusy] = useState(false);
+  const [pinInput, setPinInput] = useState('');
+  const [pinError, setPinError] = useState('');
+  const [unlockedByCode, setUnlockedByCode] = useState(false);
+
+  useEffect(() => {
+    setPinInput('');
+    setPinError('');
+    setUnlockedByCode(false);
+  }, [catalog.slug, catalog.accessCode]);
 
   const itemMap = useMemo(() => new Map(catalog.items.map((it) => [it.id, it])), [catalog.items]);
 
@@ -82,6 +93,98 @@ export const PublicCatalogPage: React.FC<PublicCatalogPageProps> = ({
     const final = visible.includeVat ? computePriceWithVat(basePrice, vatRate, discountPct) : discounted;
     return formatCurrency(final, currency);
   };
+
+  const handleDownloadPdf = async () => {
+    setPdfBusy(true);
+    try {
+      await exportCatalogToPdf(catalog, lang);
+    } finally {
+      setPdfBusy(false);
+    }
+  };
+
+  const requiredAccessCode = (catalog.accessCode || '').trim();
+  const isLocked = !isPreview && requiredAccessCode.length > 0 && !unlockedByCode;
+
+  if (isLocked) {
+    return (
+      <div style={bgStyle} className={`min-h-screen ${fontClass} flex flex-col justify-center items-center p-6`}>
+        <div className="max-w-md w-full bg-white text-slate-900 border border-slate-200 rounded-2xl p-6 sm:p-8 space-y-5 font-sans shadow-sm">
+          <div className="flex items-center justify-between gap-3">
+            <div className="inline-flex items-center gap-2 text-xs font-medium text-blue-700">
+              <Lock className="w-4 h-4" />
+              <span>{tr('Acceso privado de cliente', 'Private client access')}</span>
+            </div>
+            <LanguageSwitcher compact />
+          </div>
+
+          <div className="space-y-1.5">
+            <h1 className="text-xl font-bold text-slate-900">{catalog.coverTitle || catalog.name}</h1>
+            {catalog.clientName && (
+              <p className="text-sm text-slate-600">
+                {tr('Catálogo asignado a:', 'Catalog assigned to:')}{' '}
+                <strong className="text-slate-900">{catalog.clientName}</strong>
+              </p>
+            )}
+            <p className="text-xs text-slate-500">
+              {tr(
+                'Introduce el código de acceso de tu cuenta de cliente para consultar tus precios y descargar el catálogo en PDF.',
+                'Enter your client account access code to view your personalized pricing and download the PDF catalog.'
+              )}
+            </p>
+          </div>
+
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+              if (pinInput.trim().toLowerCase() === requiredAccessCode.toLowerCase()) {
+                setPinError('');
+                setUnlockedByCode(true);
+              } else {
+                setPinError(tr('Código incorrecto. Revisa el código facilitado por tu comercial.', 'Invalid code. Check the access code provided by your account manager.'));
+              }
+            }}
+            className="space-y-3"
+          >
+            <div>
+              <label className="block text-xs font-medium text-slate-700 mb-1">
+                {tr('Código de cliente / Acceso', 'Client / Access code')}
+              </label>
+              <input
+                type="text"
+                value={pinInput}
+                onChange={(e) => {
+                  setPinInput(e.target.value);
+                  if (pinError) setPinError('');
+                }}
+                placeholder={tr('Ej. CLI-001', 'E.g. CLI-001')}
+                className="w-full px-3 py-2.5 text-sm border border-slate-300 rounded-xl focus:outline-none focus:ring-2 focus:ring-blue-600"
+              />
+              {pinError && <p className="mt-1.5 text-xs text-rose-600">{pinError}</p>}
+            </div>
+
+            <button
+              type="submit"
+              style={{ backgroundColor: accentColor }}
+              className="w-full min-h-[44px] px-4 py-2.5 text-sm font-semibold text-white rounded-xl hover:opacity-90 transition-opacity"
+            >
+              {tr('Entrar al catálogo', 'Open catalog')}
+            </button>
+          </form>
+
+          {onExitPublicView && (
+            <button
+              type="button"
+              onClick={onExitPublicView}
+              className="w-full py-2 text-xs font-medium text-slate-500 hover:text-slate-800"
+            >
+              {tr('Volver a CatalogLab', 'Back to CatalogLab')}
+            </button>
+          )}
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div style={bgStyle} className={`min-h-screen ${fontClass} transition-colors`}>
@@ -155,16 +258,68 @@ export const PublicCatalogPage: React.FC<PublicCatalogPageProps> = ({
 
             <div className="flex items-center gap-2 shrink-0">
               {!isPreview && <LanguageSwitcher compact />}
+              <button
+                type="button"
+                disabled={pdfBusy}
+                onClick={() => void handleDownloadPdf()}
+                className={`inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium rounded-lg border transition-colors whitespace-nowrap shrink-0 disabled:opacity-60 ${
+                  isDarkTemplate
+                    ? 'border-slate-700 text-slate-100 bg-slate-800 hover:bg-slate-700'
+                    : 'border-slate-300 text-slate-800 bg-white hover:bg-slate-50'
+                }`}
+              >
+                <Download className="w-3.5 h-3.5" />
+                <span>{pdfBusy ? tr('Generando PDF...', 'Generating PDF...') : tr('Descargar PDF', 'Download PDF')}</span>
+              </button>
               <a
                 href="#contacto-catalogo"
                 style={{ backgroundColor: accentColor }}
-                className="px-4 py-2 text-xs font-medium text-white rounded-lg hover:opacity-90 transition-opacity whitespace-nowrap"
+                className="px-4 py-2 text-xs font-medium text-white rounded-lg hover:opacity-90 transition-opacity whitespace-nowrap shrink-0"
               >
                 {tr('Solicitar información', 'Request info')}
               </a>
             </div>
           </div>
         </header>
+      )}
+
+      {/* Client Account & Personalized Tariff Strip */}
+      {(catalog.clientName || catalog.tariffName) && (
+        <div
+          className={`border-b font-sans text-xs ${
+            isDarkTemplate
+              ? 'bg-slate-900/70 border-slate-800 text-slate-200'
+              : 'bg-white/80 border-slate-200 text-slate-700'
+          }`}
+        >
+          <div className="max-w-7xl mx-auto px-6 py-2.5 flex flex-wrap items-center justify-between gap-2">
+            <div className="flex flex-wrap items-center gap-x-3 gap-y-1 min-w-0">
+              <span className="inline-flex items-center gap-1.5 font-semibold">
+                <UserCheck className="w-3.5 h-3.5 shrink-0" style={{ color: accentColor }} />
+                {catalog.clientName
+                  ? `${tr('Cuenta de cliente:', 'Client account:')} ${catalog.clientName}`
+                  : tr('Condiciones comerciales aplicadas', 'Applied commercial pricing')}
+              </span>
+              {catalog.clientCode && (
+                <>
+                  <span aria-hidden="true" className="opacity-40">·</span>
+                  <span className="font-mono opacity-80">{catalog.clientCode}</span>
+                </>
+              )}
+              {catalog.tariffName && (
+                <>
+                  <span aria-hidden="true" className="opacity-40">·</span>
+                  <span>
+                    {tr('Tarifa:', 'Rate list:')} <strong className="font-semibold">{catalog.tariffName}</strong>
+                  </span>
+                </>
+              )}
+            </div>
+            <span className="text-[11px] opacity-70 whitespace-nowrap">
+              {visible.includeVat ? tr('Precios con IVA incluido', 'Prices incl. VAT') : tr('Precios base sin IVA', 'Base prices excl. VAT')}
+            </span>
+          </div>
+        </div>
       )}
 
       {/* Cover Hero */}
@@ -483,7 +638,7 @@ export const PublicCatalogPage: React.FC<PublicCatalogPageProps> = ({
                                 </span>
                                 {visible.discount && item.discountPct && item.discountPct > 0 ? (
                                   <span className="text-xs line-through opacity-50 font-mono tabular-nums">
-                                    {formatCurrency(item.salePrice, item.currency)}
+                                    {formatDisplayPrice(item.salePrice, item.vatRate, 0, item.currency)}
                                   </span>
                                 ) : null}
                               </div>

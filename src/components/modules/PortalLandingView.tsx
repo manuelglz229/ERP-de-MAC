@@ -214,22 +214,22 @@ export const PortalLandingView: React.FC<PortalLandingViewProps> = ({
               </div>
 
               <h2 className="text-xl sm:text-2xl font-bold text-slate-900">
-                {tr('Cliente · Escáner de producto', 'Customer · Product Scanner')}
+                {tr('Cliente · Escáner y Catálogos', 'Customer · Scanner & Catalogs')}
               </h2>
 
               <p className="text-sm text-slate-600 leading-relaxed">
                 {tr(
-                  'Escanea con la cámara el código QR o EAN-13 de cualquier artículo (puedes enseñar el QR descargado en tu móvil frente a la webcam del ordenador) para abrir al instante su ficha completa.',
-                  'Scan any product QR or EAN-13 barcode with your camera (you can hold a downloaded QR code on your phone in front of the laptop webcam) to open its full sheet instantly.'
+                  'Escanea con la cámara el código QR o EAN-13 de cualquier artículo, o accede con tu cuenta de cliente a los catálogos digitales online con tus tarifas y descarga directa en PDF.',
+                  'Scan any product QR or EAN-13 barcode with your camera, or open online digital catalogs under your client account with personalized pricing and PDF download.'
                 )}
               </p>
 
               <p className="text-xs text-slate-500 pt-1">
-                {tr('Lectura QR y EAN-13 por cámara', 'Camera QR & EAN-13 reading')}
+                {tr('Escáner QR y EAN-13', 'QR & EAN-13 scanner')}
                 <span aria-hidden="true"> · </span>
-                {tr('Ficha comercial', 'Product sheet')}
+                {tr('Catálogo online por cliente', 'Client-priced online catalog')}
                 <span aria-hidden="true"> · </span>
-                {tr('Selector de variantes', 'Variant selector')}
+                {tr('Descarga en PDF', 'PDF download')}
               </p>
             </div>
 
@@ -239,7 +239,7 @@ export const PortalLandingView: React.FC<PortalLandingViewProps> = ({
               className="w-full min-h-[48px] px-5 py-3 text-sm font-semibold text-white bg-blue-700 hover:bg-blue-800 rounded-xl transition-colors inline-flex items-center justify-center gap-2 whitespace-nowrap"
             >
               <Camera className="w-4 h-4" />
-              <span>{tr('Escanear producto', 'Scan product')}</span>
+              <span>{tr('Entrar como cliente', 'Enter as customer')}</span>
             </button>
           </div>
         </section>

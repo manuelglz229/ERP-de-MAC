@@ -446,6 +446,8 @@ export interface DigitalCatalog {
   visibleFields: CatalogVisibleFields;
   sections: CatalogSection[];
   tariffId?: string;
+  clientId?: string;
+  accessCode?: string;
   createdAt?: TimestampLike;
   updatedAt?: TimestampLike;
 }
@@ -497,6 +499,10 @@ export interface PublicCatalog {
   visibleFields: CatalogVisibleFields;
   sections: CatalogSection[];
   items: PublicCatalogProductSnapshot[];
+  clientName?: string;
+  clientCode?: string;
+  tariffName?: string;
+  accessCode?: string;
   createdAt?: TimestampLike;
   updatedAt?: TimestampLike;
 }

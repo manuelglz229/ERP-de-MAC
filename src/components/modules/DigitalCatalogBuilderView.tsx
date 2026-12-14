@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   ArrowDown,
   ArrowUp,
@@ -8,6 +8,7 @@ import {
   ExternalLink,
   Eye,
   Globe,
+  Link2,
   Mail,
   MessageCircle,
   Monitor,
@@ -17,6 +18,7 @@ import {
   Smartphone,
   Tablet,
   Trash2,
+  UserCheck,
 } from 'lucide-react';
 import QRCode from 'qrcode';
 import { useI18n } from '../../i18n/I18nContext';
@@ -24,7 +26,11 @@ import {
   buildPublicCatalogSnapshot,
   createRecord,
   deleteRecord,
+  describeClientTariffSummary,
+  listPublishedCatalogLinks,
+  publishClientCatalogLink,
   publishOrSyncDigitalCatalog,
+  unpublishCatalogLinkBySlug,
   updateRecord,
 } from '../../services/catalogService';
 import type {
@@ -33,7 +39,9 @@ import type {
   CatalogTemplate,
   CatalogVisibleFields,
   DigitalCatalog,
+  PublicCatalog,
 } from '../../types/catalog';
+import { exportCatalogToPdf } from '../../utils/catalogPdf';
 import { slugify } from '../../utils/formatters';
 import { ActionDropdown } from '../ui/ActionDropdown';
 import { FieldHint, ModuleGuideBanner } from '../ui/DidacticComponents';
@@ -60,9 +68,15 @@ export const DigitalCatalogBuilderView: React.FC<DigitalCatalogBuilderViewProps>
   const [viewport, setViewport] = useState<'desktop' | 'tablet' | 'mobile'>('desktop');
   const [fullPreviewOpen, setFullPreviewOpen] = useState(false);
   const [qrDataUrl, setQrDataUrl] = useState('');
-  const [copied, setCopied] = useState(false);
+  const [copiedKey, setCopiedKey] = useState('');
   const [saving, setSaving] = useState(false);
+  const [pdfBusy, setPdfBusy] = useState(false);
   const [actionError, setActionError] = useState('');
+  const [previewClientId, setPreviewClientId] = useState<string>('');
+  const [shareClientId, setShareClientId] = useState<string>(dataset.clients[0]?.id || '');
+  const [shareClientCode, setShareClientCode] = useState<string>('');
+  const [clientLinkBusy, setClientLinkBusy] = useState(false);
+  const [publishedLinks, setPublishedLinks] = useState<PublicCatalog[]>([]);
 
   const templates: { id: CatalogTemplate; label: string; desc: string }[] = useMemo(
     () => [
@@ -152,7 +166,22 @@ export const DigitalCatalogBuilderView: React.FC<DigitalCatalogBuilderViewProps>
       },
     ],
     tariffId: dataset.tariffs[0]?.id || '',
+    clientId: '',
+    accessCode: '',
   });
+
+  const refreshPublishedLinks = useCallback(async (catalogId?: string) => {
+    if (!catalogId) {
+      setPublishedLinks([]);
+      return;
+    }
+    try {
+      const links = await listPublishedCatalogLinks(catalogId);
+      setPublishedLinks(links);
+    } catch {
+      // ignore background link listing failures
+    }
+  }, []);
 
   // Sync draft when dataset loads or selection changes
   useEffect(() => {
@@ -160,8 +189,19 @@ export const DigitalCatalogBuilderView: React.FC<DigitalCatalogBuilderViewProps>
     if (found && (!draft || draft.id !== found.id)) {
       setSelectedId(found.id);
       setDraft({ ...found });
+      setPreviewClientId(found.clientId || '');
     }
   }, [dataset.digitalCatalogs, selectedId]);
+
+  useEffect(() => {
+    void refreshPublishedLinks(draft?.id);
+  }, [draft?.id, refreshPublishedLinks]);
+
+  useEffect(() => {
+    if (!shareClientId && dataset.clients.length > 0) {
+      setShareClientId(dataset.clients[0].id);
+    }
+  }, [dataset.clients, shareClientId]);
 
   const publicUrl = useMemo(() => {
     if (!draft) return '';
@@ -173,10 +213,22 @@ export const DigitalCatalogBuilderView: React.FC<DigitalCatalogBuilderViewProps>
     void QRCode.toDataURL(publicUrl, { width: 280, margin: 2 }).then(setQrDataUrl).catch(() => {});
   }, [publicUrl]);
 
+  const effectivePreviewClientId = previewClientId || draft?.clientId || undefined;
+
   const livePreviewSnapshot = useMemo(() => {
     if (!draft) return null;
-    return buildPublicCatalogSnapshot(draft, dataset);
-  }, [draft, dataset]);
+    return buildPublicCatalogSnapshot(
+      draft,
+      dataset,
+      effectivePreviewClientId ? { clientId: effectivePreviewClientId } : undefined
+    );
+  }, [draft, dataset, effectivePreviewClientId]);
+
+  const copyWithFeedback = (key: string, text: string) => {
+    void navigator.clipboard.writeText(text);
+    setCopiedKey(key);
+    window.setTimeout(() => setCopiedKey(''), 1800);
+  };
 
   const handleCreateNew = async () => {
     setActionError('');
@@ -213,6 +265,25 @@ export const DigitalCatalogBuilderView: React.FC<DigitalCatalogBuilderViewProps>
       },
       name,
       `${tr('Tarifa creada desde Catálogo Digital', 'Rate list created from Digital Catalog')}: ${name}`
+    );
+    await onRefresh();
+    return created.id;
+  };
+
+  const handleQuickCreateClient = async (rawName: string): Promise<string | null> => {
+    const tradeName = rawName.trim().slice(0, 180);
+    if (!tradeName) return null;
+    const created = await createRecord(
+      'clients',
+      'cli',
+      {
+        tradeName,
+        clientCode: `CLI-${String(dataset.clients.length + 1).padStart(3, '0')}`,
+        status: 'active',
+        discountPct: 0,
+      },
+      tradeName,
+      `${tr('Cliente creado desde Catálogo Digital', 'Client created from Digital Catalog')}: ${tradeName}`
     );
     await onRefresh();
     return created.id;
@@ -274,6 +345,8 @@ export const DigitalCatalogBuilderView: React.FC<DigitalCatalogBuilderViewProps>
           visibleFields: draft.visibleFields,
           sections: draft.sections.slice(0, 20),
           tariffId: draft.tariffId || '',
+          clientId: draft.clientId || '',
+          accessCode: (draft.accessCode || '').trim().slice(0, 48),
         },
         draft.name,
         tr('Cambios guardados en catálogo digital', 'Digital catalog changes saved')
@@ -281,6 +354,7 @@ export const DigitalCatalogBuilderView: React.FC<DigitalCatalogBuilderViewProps>
       if (draft.published) {
         await publishOrSyncDigitalCatalog({ ...draft, slug: safeSlug }, dataset, true);
       }
+      await refreshPublishedLinks(draft.id);
       await onRefresh();
     } catch (err) {
       setActionError(err instanceof Error ? err.message : tr('No se pudo guardar el catálogo.', 'Could not save catalog.'));
@@ -320,17 +394,57 @@ export const DigitalCatalogBuilderView: React.FC<DigitalCatalogBuilderViewProps>
           visibleFields: normalized.visibleFields,
           sections: normalized.sections,
           tariffId: normalized.tariffId || '',
+          clientId: normalized.clientId || '',
+          accessCode: (normalized.accessCode || '').trim().slice(0, 48),
         },
         normalized.name,
         tr('Actualización previa a publicación', 'Pre-publish update')
       );
       await publishOrSyncDigitalCatalog(normalized, dataset, nextPublish);
       setDraft({ ...normalized, published: nextPublish });
+      await refreshPublishedLinks(draft.id);
       await onRefresh();
     } catch (err) {
       setActionError(err instanceof Error ? err.message : tr('No se pudo publicar el catálogo.', 'Could not publish catalog.'));
     } finally {
       setSaving(false);
+    }
+  };
+
+  const handleGenerateClientLink = async () => {
+    if (!draft || !shareClientId) return;
+    const client = dataset.clients.find((c) => c.id === shareClientId);
+    if (!client) return;
+    setClientLinkBusy(true);
+    setActionError('');
+    try {
+      const safeSlug = (slugify(draft.slug) || draft.id).slice(0, 120);
+      await publishClientCatalogLink({ ...draft, slug: safeSlug }, dataset, client, shareClientCode);
+      await refreshPublishedLinks(draft.id);
+      await onRefresh();
+    } catch (err) {
+      setActionError(
+        err instanceof Error
+          ? err.message
+          : tr('No se pudo generar el enlace personalizado del cliente.', 'Could not generate personalized client link.')
+      );
+    } finally {
+      setClientLinkBusy(false);
+    }
+  };
+
+  const handleDownloadSnapshotPdf = async (snapshot: PublicCatalog | null) => {
+    if (!snapshot) return;
+    setPdfBusy(true);
+    setActionError('');
+    try {
+      await exportCatalogToPdf(snapshot, lang);
+    } catch (err) {
+      setActionError(
+        err instanceof Error ? err.message : tr('No se pudo exportar el PDF.', 'Could not export PDF.')
+      );
+    } finally {
+      setPdfBusy(false);
     }
   };
 
@@ -615,7 +729,7 @@ export const DigitalCatalogBuilderView: React.FC<DigitalCatalogBuilderViewProps>
                 </div>
                 <div>
                   <label className="block text-xs font-medium text-slate-700 mb-1">
-                    {tr('Tarifa aplicada a precios', 'Applied price list')}
+                    {tr('Tarifa base aplicada a precios', 'Base price list applied')}
                     <FieldHint
                       title={tr('Tarifa del catálogo', 'Catalog rate list')}
                       explanation={tr(
@@ -638,6 +752,61 @@ export const DigitalCatalogBuilderView: React.FC<DigitalCatalogBuilderViewProps>
                     }))}
                   />
                 </div>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div>
+                    <label className="block text-xs font-medium text-slate-700 mb-1">
+                      {tr('Cuenta de cliente (opcional)', 'Client account (optional)')}
+                    </label>
+                    <SearchableCreatableSelect
+                      value={draft.clientId || ''}
+                      onChange={(val) => {
+                        setDraft({ ...draft, clientId: val });
+                        setPreviewClientId(val);
+                      }}
+                      emptyOptionLabel={tr('Catálogo general (sin cliente)', 'General catalog (no fixed client)')}
+                      searchPlaceholder={tr('Buscar o crear cliente...', 'Search or create client...')}
+                      createLabel={tr('Crear cliente', 'Create client')}
+                      onCreateNew={handleQuickCreateClient}
+                      options={dataset.clients.map((c) => ({
+                        value: c.id,
+                        label: c.tradeName,
+                        sublabel: c.clientCode || c.city || tr('Cliente', 'Client'),
+                      }))}
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-xs font-medium text-slate-700 mb-1">
+                      {tr('Código de acceso cliente', 'Client access code')}
+                    </label>
+                    <input
+                      type="text"
+                      value={draft.accessCode || ''}
+                      onChange={(e) => setDraft({ ...draft, accessCode: e.target.value.slice(0, 48) })}
+                      placeholder={tr('Opcional (ej. CLI-001)', 'Optional (e.g. CLI-001)')}
+                      className="w-full px-3 py-2 text-xs font-mono border border-slate-300 rounded-lg"
+                    />
+                  </div>
+                </div>
+                {(draft.clientId || draft.tariffId) && (() => {
+                  const summary = describeClientTariffSummary(dataset, draft.clientId, draft.tariffId);
+                  return (
+                    <div className="px-3 py-2 bg-slate-50 border border-slate-200 rounded-lg text-xs text-slate-700 flex items-center justify-between gap-2">
+                      <span className="inline-flex items-center gap-1.5 min-w-0 truncate">
+                        <UserCheck className="w-3.5 h-3.5 text-blue-700 shrink-0" />
+                        <span className="truncate">
+                          {summary.tariffName
+                            ? `${tr('Tarifa activa:', 'Active rate:')} ${summary.tariffName}`
+                            : tr('Precios base de catálogo', 'Base catalog pricing')}
+                        </span>
+                      </span>
+                      {summary.discountPct > 0 && (
+                        <span className="font-semibold text-emerald-700 tabular-nums shrink-0">
+                          -{summary.discountPct}%
+                        </span>
+                      )}
+                    </div>
+                  );
+                })()}
                 <div>
                   <label className="block text-xs font-medium text-slate-700 mb-1">
                     {tr('Presentación de empresa', 'Company presentation')}
@@ -1054,28 +1223,40 @@ export const DigitalCatalogBuilderView: React.FC<DigitalCatalogBuilderViewProps>
 
             {editorTab === 'share' && (
               <div className="space-y-4">
+                {/* 1. General Web Catalog & PDF */}
                 <div className="p-4 rounded-xl border border-slate-200 bg-slate-50 space-y-3">
-                  <div className="flex items-center justify-between">
+                  <div className="flex items-center justify-between gap-2">
                     <span className="text-xs font-semibold text-slate-900">
                       {tr('Estado web:', 'Web status:')}{' '}
                       {draft.published ? tr('Publicado públicamente', 'Publicly published') : tr('Borrador privado', 'Private draft')}
                     </span>
-                    <button
-                      type="button"
-                      disabled={saving}
-                      onClick={() => void handleTogglePublish(!draft.published)}
-                      className={`px-3 py-1.5 text-xs font-medium rounded-lg text-white ${
-                        draft.published ? 'bg-amber-600 hover:bg-amber-700' : 'bg-emerald-700 hover:bg-emerald-800'
-                      }`}
-                    >
-                      {draft.published ? tr('Despublicar', 'Unpublish') : tr('Publicar web', 'Publish web')}
-                    </button>
+                    <div className="flex items-center gap-2 shrink-0">
+                      <button
+                        type="button"
+                        disabled={pdfBusy}
+                        onClick={() => void handleDownloadSnapshotPdf(livePreviewSnapshot)}
+                        className="px-3 py-1.5 text-xs font-medium rounded-lg border border-slate-300 bg-white text-slate-800 hover:bg-slate-100 inline-flex items-center gap-1 whitespace-nowrap"
+                      >
+                        <Download className="w-3.5 h-3.5" />
+                        {pdfBusy ? tr('Generando...', 'Generating...') : tr('Descargar PDF', 'Download PDF')}
+                      </button>
+                      <button
+                        type="button"
+                        disabled={saving}
+                        onClick={() => void handleTogglePublish(!draft.published)}
+                        className={`px-3 py-1.5 text-xs font-medium rounded-lg text-white whitespace-nowrap ${
+                          draft.published ? 'bg-amber-600 hover:bg-amber-700' : 'bg-emerald-700 hover:bg-emerald-800'
+                        }`}
+                      >
+                        {draft.published ? tr('Despublicar', 'Unpublish') : tr('Publicar web', 'Publish web')}
+                      </button>
+                    </div>
                   </div>
 
                   {draft.published && (
                     <div className="space-y-2">
                       <label className="block text-[11px] text-slate-500">
-                        {tr('URL pública única (sin registro requerido)', 'Unique public URL (no sign-in required)')}
+                        {tr('Enlace del catálogo online (se abre como catálogo web y permite descargar PDF)', 'Online catalog link (opens as web catalog with PDF download)')}
                       </label>
                       <div className="flex gap-1.5">
                         <input
@@ -1086,15 +1267,11 @@ export const DigitalCatalogBuilderView: React.FC<DigitalCatalogBuilderViewProps>
                         />
                         <button
                           type="button"
-                          onClick={() => {
-                            void navigator.clipboard.writeText(publicUrl);
-                            setCopied(true);
-                            setTimeout(() => setCopied(false), 1800);
-                          }}
-                          className="px-3 py-1.5 text-xs font-medium bg-slate-900 text-white rounded inline-flex items-center gap-1"
+                          onClick={() => copyWithFeedback('general', publicUrl)}
+                          className="px-3 py-1.5 text-xs font-medium bg-slate-900 text-white rounded inline-flex items-center gap-1 whitespace-nowrap"
                         >
-                          {copied ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
-                          {copied ? tr('Copiado', 'Copied') : tr('Copiar', 'Copy')}
+                          {copiedKey === 'general' ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
+                          {copiedKey === 'general' ? tr('Copiado', 'Copied') : tr('Copiar', 'Copy')}
                         </button>
                       </div>
                       <div className="flex flex-wrap gap-2 pt-1">
@@ -1105,7 +1282,7 @@ export const DigitalCatalogBuilderView: React.FC<DigitalCatalogBuilderViewProps>
                           className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium bg-white border border-slate-200 rounded-lg hover:bg-slate-100"
                         >
                           <ExternalLink className="w-3.5 h-3.5" />
-                          {tr('Abrir web', 'Open web')}
+                          {tr('Abrir catálogo online', 'Open online catalog')}
                         </a>
                         <a
                           href={`https://wa.me/?text=${encodeURIComponent(`${tr('Consulta nuestro catálogo digital', 'Check out our digital catalog')} "${draft.name}": ${publicUrl}`)}`}
@@ -1128,7 +1305,161 @@ export const DigitalCatalogBuilderView: React.FC<DigitalCatalogBuilderViewProps>
                   )}
                 </div>
 
-                {/* QR Code */}
+                {/* 2. Per-Client Account Links */}
+                <div className="p-4 rounded-xl border border-slate-200 bg-white space-y-3">
+                  <div className="space-y-1">
+                    <p className="text-xs font-semibold text-slate-900 flex items-center gap-1.5">
+                      <Link2 className="w-4 h-4 text-blue-700" />
+                      {tr('Enlaces por cuenta de cliente (con sus tarifas y precios)', 'Per-client account links (personalized pricing)')}
+                    </p>
+                    <p className="text-[11px] text-slate-500">
+                      {tr(
+                        'Genera un enlace exclusivo para cada cliente con su tarifa negociada, descuento y descarga directa en PDF.',
+                        'Generate a dedicated online link for any client with their negotiated rate list, discount, and direct PDF download.'
+                      )}
+                    </p>
+                  </div>
+
+                  {dataset.clients.length === 0 ? (
+                    <p className="text-xs text-slate-500 bg-slate-50 border border-slate-200 rounded-lg p-3">
+                      {tr(
+                        'Aún no hay clientes registrados. Crea clientes en Red Comercial o desde Portada para generar enlaces con sus tarifas.',
+                        'No clients registered yet. Create clients in Commercial Network or from the Cover tab to generate personalized links.'
+                      )}
+                    </p>
+                  ) : (
+                    <div className="space-y-2.5">
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                        <div>
+                          <label className="block text-[11px] font-medium text-slate-600 mb-1">
+                            {tr('Cliente', 'Client')}
+                          </label>
+                          <SearchableCreatableSelect
+                            compact
+                            allowClear={false}
+                            value={shareClientId}
+                            onChange={(cid) => setShareClientId(cid)}
+                            searchPlaceholder={tr('Buscar cliente...', 'Search client...')}
+                            options={dataset.clients.map((c) => ({
+                              value: c.id,
+                              label: c.tradeName,
+                              sublabel: c.clientCode || c.city || tr('Cliente', 'Client'),
+                            }))}
+                          />
+                        </div>
+                        <div>
+                          <label className="block text-[11px] font-medium text-slate-600 mb-1">
+                            {tr('Código de acceso (opcional)', 'Access code (optional)')}
+                          </label>
+                          <input
+                            type="text"
+                            value={shareClientCode}
+                            onChange={(e) => setShareClientCode(e.target.value.slice(0, 48))}
+                            placeholder={tr('Vacío = acceso directo', 'Blank = direct access')}
+                            className="w-full px-2.5 py-1.5 text-xs font-mono border border-slate-300 rounded-lg"
+                          />
+                        </div>
+                      </div>
+
+                      {shareClientId && (() => {
+                        const info = describeClientTariffSummary(dataset, shareClientId, draft.tariffId);
+                        return (
+                          <div className="flex items-center justify-between gap-2 px-3 py-2 bg-slate-50 border border-slate-200 rounded-lg text-[11px] text-slate-700">
+                            <span className="truncate">
+                              {tr('Tarifa resuelta:', 'Resolved rate:')}{' '}
+                              <strong>{info.tariffName || tr('Precio base', 'Base price')}</strong>
+                            </span>
+                            {info.discountPct > 0 && (
+                              <span className="font-semibold text-emerald-700 tabular-nums shrink-0">
+                                -{info.discountPct}%
+                              </span>
+                            )}
+                          </div>
+                        );
+                      })()}
+
+                      <button
+                        type="button"
+                        disabled={clientLinkBusy || !shareClientId}
+                        onClick={() => void handleGenerateClientLink()}
+                        className="w-full py-2 px-3 text-xs font-semibold text-white bg-slate-900 hover:bg-slate-800 rounded-lg disabled:opacity-50"
+                      >
+                        {clientLinkBusy
+                          ? tr('Generando enlace personalizado...', 'Generating client link...')
+                          : tr('Generar enlace para este cliente', 'Generate link for this client')}
+                      </button>
+
+                      {publishedLinks.filter((l) => l.slug !== draft.slug || Boolean(l.clientName)).length > 0 && (
+                        <div className="divide-y divide-slate-200 border border-slate-200 rounded-lg overflow-hidden">
+                          {publishedLinks
+                            .filter((l) => l.slug !== draft.slug || Boolean(l.clientName))
+                            .map((link) => {
+                              const url = `${window.location.origin}/?catalog=${link.slug}`;
+                              return (
+                                <div key={link.slug} className="p-2.5 bg-slate-50/60 space-y-1.5 text-xs">
+                                  <div className="flex items-center justify-between gap-2">
+                                    <div className="min-w-0">
+                                      <p className="font-semibold text-slate-900 truncate">
+                                        {link.clientName || link.name}
+                                        {link.clientCode ? ` · ${link.clientCode}` : ''}
+                                      </p>
+                                      <p className="text-[11px] text-slate-500 truncate">
+                                        {link.tariffName || tr('Precio base', 'Base price')}
+                                        {link.accessCode ? ` · PIN: ${link.accessCode}` : ` · ${tr('Acceso directo', 'Direct access')}`}
+                                      </p>
+                                    </div>
+                                    <div className="flex items-center gap-1 shrink-0">
+                                      <button
+                                        type="button"
+                                        onClick={() => copyWithFeedback(link.slug, url)}
+                                        className="px-2 py-1 text-[11px] font-medium bg-white border border-slate-200 rounded hover:bg-slate-100"
+                                        title={tr('Copiar enlace', 'Copy link')}
+                                      >
+                                        {copiedKey === link.slug ? tr('Copiado', 'Copied') : tr('Copiar', 'Copy')}
+                                      </button>
+                                      <a
+                                        href={url}
+                                        target="_blank"
+                                        rel="noreferrer"
+                                        className="px-2 py-1 text-[11px] font-medium bg-white border border-slate-200 rounded hover:bg-slate-100"
+                                      >
+                                        {tr('Abrir', 'Open')}
+                                      </a>
+                                      <button
+                                        type="button"
+                                        onClick={() => void handleDownloadSnapshotPdf(link)}
+                                        className="px-2 py-1 text-[11px] font-medium bg-white border border-slate-200 rounded hover:bg-slate-100"
+                                        title={tr('Descargar PDF de este cliente', 'Download PDF for this client')}
+                                      >
+                                        PDF
+                                      </button>
+                                      {link.slug !== draft.slug && (
+                                        <button
+                                          type="button"
+                                          onClick={() => {
+                                            void unpublishCatalogLinkBySlug(link.slug).then(() =>
+                                              refreshPublishedLinks(draft.id)
+                                            );
+                                          }}
+                                          className="p-1 text-slate-400 hover:text-rose-600"
+                                          title={tr('Revocar enlace', 'Revoke link')}
+                                        >
+                                          <Trash2 className="w-3.5 h-3.5" />
+                                        </button>
+                                      )}
+                                    </div>
+                                  </div>
+                                  <p className="font-mono text-[10px] text-slate-500 truncate">{url}</p>
+                                </div>
+                              );
+                            })}
+                        </div>
+                      )}
+                    </div>
+                  )}
+                </div>
+
+                {/* 3. QR Code */}
                 <div className="p-4 border border-slate-200 rounded-xl flex items-center justify-between gap-4">
                   <div className="space-y-1">
                     <p className="text-xs font-semibold text-slate-900 flex items-center gap-1.5">
@@ -1181,12 +1512,39 @@ export const DigitalCatalogBuilderView: React.FC<DigitalCatalogBuilderViewProps>
 
           {/* Right Live Responsive Preview */}
           <div className="xl:col-span-7 space-y-3">
-            <div className="bg-white border border-slate-200 rounded-xl px-4 py-2.5 flex items-center justify-between gap-3">
-              <div className="flex items-center gap-2 text-xs text-slate-600">
-                <span className="font-semibold text-slate-900">{tr('Vista previa en vivo', 'Live preview')}</span>
-                <span>· {templates.find((t) => t.id === draft.template)?.label}</span>
+            <div className="bg-white border border-slate-200 rounded-xl px-4 py-2.5 flex flex-wrap items-center justify-between gap-3">
+              <div className="flex items-center gap-2 text-xs text-slate-600 min-w-0">
+                <span className="font-semibold text-slate-900 whitespace-nowrap">{tr('Vista previa en vivo', 'Live preview')}</span>
+                <span className="hidden sm:inline whitespace-nowrap">· {templates.find((t) => t.id === draft.template)?.label}</span>
               </div>
-              <div className="flex items-center gap-1">
+
+              <div className="flex flex-wrap items-center gap-1.5">
+                {dataset.clients.length > 0 && (
+                  <select
+                    value={previewClientId}
+                    onChange={(e) => setPreviewClientId(e.target.value)}
+                    className="px-2.5 py-1.5 text-xs bg-slate-50 border border-slate-200 rounded-md max-w-[180px]"
+                    title={tr('Simular precios según cuenta de cliente', 'Simulate prices for a client account')}
+                  >
+                    <option value="">{tr('Vista general (sin cliente)', 'General view (no client)')}</option>
+                    {dataset.clients.map((c) => (
+                      <option key={c.id} value={c.id}>
+                        {tr('Como:', 'As:')} {c.tradeName}
+                      </option>
+                    ))}
+                  </select>
+                )}
+
+                <button
+                  type="button"
+                  disabled={pdfBusy || !livePreviewSnapshot}
+                  onClick={() => void handleDownloadSnapshotPdf(livePreviewSnapshot)}
+                  className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-medium text-slate-700 bg-slate-100 hover:bg-slate-200 rounded-md whitespace-nowrap"
+                >
+                  <Download className="w-3.5 h-3.5" />
+                  <span>{pdfBusy ? tr('PDF...', 'PDF...') : 'PDF'}</span>
+                </button>
+
                 <button
                   type="button"
                   onClick={() => setViewport('desktop')}
@@ -1214,7 +1572,7 @@ export const DigitalCatalogBuilderView: React.FC<DigitalCatalogBuilderViewProps>
                 <button
                   type="button"
                   onClick={() => setFullPreviewOpen(true)}
-                  className="ml-2 inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-medium text-slate-700 bg-slate-100 hover:bg-slate-200 rounded-md"
+                  className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-medium text-slate-700 bg-slate-100 hover:bg-slate-200 rounded-md whitespace-nowrap"
                 >
                   <Eye className="w-3.5 h-3.5" />
                   {tr('Pantalla completa', 'Fullscreen')}

@@ -403,6 +403,8 @@
         "visibleFields": { "type": "object" },
         "sections": { "type": "array" },
         "tariffId": { "type": "string", "maxLength": 128 },
+        "clientId": { "type": "string", "maxLength": 128 },
+        "accessCode": { "type": "string", "maxLength": 48 },
         "createdAt": { "type": "string", "format": "date-time" },
         "updatedAt": { "type": "string", "format": "date-time" }
       },
@@ -431,6 +433,10 @@
         "visibleFields": { "type": "object" },
         "sections": { "type": "array" },
         "items": { "type": "array" },
+        "clientName": { "type": "string", "maxLength": 180 },
+        "clientCode": { "type": "string", "maxLength": 48 },
+        "tariffName": { "type": "string", "maxLength": 160 },
+        "accessCode": { "type": "string", "maxLength": 48 },
         "createdAt": { "type": "string", "format": "date-time" },
         "updatedAt": { "type": "string", "format": "date-time" }
       },

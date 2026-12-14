@@ -246,6 +246,77 @@ export function generateInternalRef(index: number): string {
   return `REF-${year}-${String(index).padStart(4, '0')}`;
 }
 
+const TAXONOMY_CODE_STOPWORDS = new Set([
+  'DE',
+  'DEL',
+  'LA',
+  'LAS',
+  'EL',
+  'LOS',
+  'Y',
+  'E',
+  'EN',
+  'CON',
+  'PARA',
+  'POR',
+  'THE',
+  'AND',
+  'OF',
+  'FOR',
+  'WITH',
+  'IN',
+]);
+
+/**
+ * Generates an uppercase 3-4 char SKU taxonomy code from a category/level name,
+ * avoiding collisions with already existing sibling/catalog codes when provided.
+ */
+export function suggestTaxonomyCode(name: string, existingCodes: string[] = []): string {
+  const normalized = name
+    .trim()
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toUpperCase()
+    .replace(/[^A-Z0-9\s]/g, ' ');
+
+  const allWords = normalized.split(/\s+/).filter(Boolean);
+  if (allWords.length === 0) return '';
+
+  const meaningful = allWords.filter((w) => !TAXONOMY_CODE_STOPWORDS.has(w));
+  const words = meaningful.length > 0 ? meaningful : allWords;
+
+  let base = '';
+  if (words.length === 1) {
+    base = words[0].slice(0, 3);
+  } else if (words.length === 2) {
+    base = `${words[0].slice(0, 2)}${words[1].slice(0, 1)}`;
+    if (base.length < 3) base = `${words[0]}${words[1]}`.slice(0, 3);
+  } else {
+    base = words.map((w) => w[0]).join('').slice(0, 3);
+  }
+
+  if (base.length < 2) {
+    base = words.join('').slice(0, 3);
+  }
+
+  const taken = new Set(
+    existingCodes.map((c) => c.trim().toUpperCase()).filter(Boolean)
+  );
+  if (!taken.has(base)) return base;
+
+  const joined = words.join('');
+  if (joined.length > 3) {
+    const fourChar = joined.slice(0, 4);
+    if (!taken.has(fourChar)) return fourChar;
+  }
+
+  for (let i = 2; i <= 99; i += 1) {
+    const candidate = `${base.slice(0, 3)}${i}`;
+    if (!taken.has(candidate)) return candidate;
+  }
+  return base;
+}
+
 export function renderBarcodeToSvgElement(svgEl: SVGSVGElement, value: string): boolean {
   if (!value.trim()) return false;
   try {

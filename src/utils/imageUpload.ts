@@ -45,8 +45,8 @@ export async function compressImageFileToDataUrl(
   file: File,
   options: ImageUploadOptions = {}
 ): Promise<string> {
-  const maxDimension = options.maxDimension ?? 960;
-  const maxDataUrlLength = options.maxDataUrlLength ?? 160000;
+  const maxDimension = options.maxDimension ?? 840;
+  const maxDataUrlLength = options.maxDataUrlLength ?? 95000;
   const preserveTransparency = options.preserveTransparency ?? false;
 
   const isImage =
@@ -122,7 +122,7 @@ export async function compressImageFileToDataUrl(
 
 export async function readAttachmentFileToDataUrl(file: File, maxBytes = 420000): Promise<string> {
   if (file.type.startsWith('image/') || /\.(png|jpe?g|webp|gif|svg)$/i.test(file.name)) {
-    return compressImageFileToDataUrl(file, { maxDimension: 960, maxDataUrlLength: 160000 });
+    return compressImageFileToDataUrl(file, { maxDimension: 840, maxDataUrlLength: 95000 });
   }
   const allowedMimes = new Set([
     'application/pdf',

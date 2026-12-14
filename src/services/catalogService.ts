@@ -36,6 +36,7 @@ import type {
   WorkspaceConfig,
 } from '../types/catalog';
 import { generateStructuredEan13 } from '../utils/barcode';
+import { slugify } from '../utils/formatters';
 import { isValidCatalogSlug } from '../utils/urlSecurity';
 
 export type CatalogStorageMode = 'local' | 'cloud';
@@ -298,6 +299,20 @@ export async function logAudit(
   }
 }
 
+async function safeLogAudit(
+  entityType: string,
+  entityName: string,
+  action: AuditLog['action'],
+  summary: string,
+  entityId?: string
+): Promise<void> {
+  try {
+    await logAudit(entityType, entityName, action, summary, entityId);
+  } catch (err) {
+    console.warn('Non-blocking audit log error:', err);
+  }
+}
+
 async function fetchUserCollection<T>(colName: string, uid: string, maxDocs = 300): Promise<T[]> {
   try {
     const q = query(collection(db, colName), where('ownerId', '==', uid), limit(maxDocs));
@@ -457,7 +472,7 @@ export async function saveWorkspaceConfig(
   } catch (error) {
     handleFirestoreError(error, exists ? OperationType.UPDATE : OperationType.CREATE, `workspaces/${uid}`);
   }
-  await logAudit(
+  await safeLogAudit(
     'workspace',
     safeCompany,
     exists ? 'update' : 'create',
@@ -524,7 +539,7 @@ export async function createRecord<T extends Record<string, unknown>>(
     handleFirestoreError(error, OperationType.CREATE, path);
   }
 
-  await logAudit(colName, auditEntityName, 'create', auditSummary, id);
+  await safeLogAudit(colName, auditEntityName, 'create', auditSummary, id);
   return {
     ...cleanData,
     id,
@@ -582,7 +597,7 @@ export async function updateRecord<T extends Record<string, unknown>>(
   } catch (error) {
     handleFirestoreError(error, OperationType.UPDATE, path);
   }
-  await logAudit(colName, auditEntityName, action, auditSummary, id);
+  await safeLogAudit(colName, auditEntityName, action, auditSummary, id);
 }
 
 export async function deleteRecord(
@@ -615,7 +630,7 @@ export async function deleteRecord(
   } catch (error) {
     handleFirestoreError(error, OperationType.DELETE, path);
   }
-  await logAudit(colName, auditEntityName, 'delete', auditSummary, id);
+  await safeLogAudit(colName, auditEntityName, 'delete', auditSummary, id);
 }
 
 export async function bulkUpdateProducts(
@@ -684,13 +699,131 @@ export async function bulkUpdateProducts(
   }
 }
 
+export interface ResolvedCatalogPricing {
+  salePrice: number;
+  discountPct: number;
+  currency: string;
+  tariff?: Tariff;
+  client?: Client;
+  clientGroup?: ClientGroup;
+  variants?: Product['variants'];
+}
+
+export function resolveClientTariffContext(
+  dataset: CatalogDataset,
+  options: { clientId?: string; tariffId?: string } = {}
+): { client?: Client; clientGroup?: ClientGroup; tariff?: Tariff } {
+  const client = options.clientId
+    ? dataset.clients.find((c) => c.id === options.clientId)
+    : undefined;
+  const clientGroup = client?.groupId
+    ? dataset.clientGroups.find((g) => g.id === client.groupId)
+    : undefined;
+
+  let tariff: Tariff | undefined;
+  if (client) {
+    tariff =
+      dataset.tariffs.find(
+        (t) => t.active && t.tariffType === 'client_specific' && t.targetClientId === client.id
+      ) ||
+      (client.tariffId ? dataset.tariffs.find((t) => t.id === client.tariffId) : undefined) ||
+      (client.groupId
+        ? dataset.tariffs.find(
+            (t) => t.active && t.tariffType === 'client_group' && t.targetGroupId === client.groupId
+          )
+        : undefined) ||
+      (clientGroup?.tariffId ? dataset.tariffs.find((t) => t.id === clientGroup.tariffId) : undefined);
+  }
+
+  if (!tariff && options.tariffId) {
+    tariff = dataset.tariffs.find((t) => t.id === options.tariffId);
+  }
+
+  return { client, clientGroup, tariff };
+}
+
+export function describeClientTariffSummary(
+  dataset: CatalogDataset,
+  clientId?: string,
+  fallbackTariffId?: string
+): { tariffName: string; discountPct: number; currency: string; hasPersonalRates: boolean } {
+  const { client, clientGroup, tariff } = resolveClientTariffContext(dataset, {
+    clientId,
+    tariffId: fallbackTariffId,
+  });
+  const discountPct = Math.min(
+    99,
+    Math.max(0, tariff?.discountPct || 0, client?.discountPct || 0, clientGroup?.discountPct || 0)
+  );
+  const currency = tariff?.currency || dataset.workspace?.defaultCurrency || 'EUR';
+  const tariffName = tariff?.name || (discountPct > 0 ? `${discountPct}% dto.` : '');
+  const hasPersonalRates = Boolean(
+    tariff || (client?.discountPct && client.discountPct > 0) || (clientGroup?.discountPct && clientGroup.discountPct > 0)
+  );
+  return { tariffName, discountPct, currency, hasPersonalRates };
+}
+
+export function resolveEffectivePricing(
+  product: Product,
+  dataset: CatalogDataset,
+  options: { clientId?: string; tariffId?: string } = {}
+): ResolvedCatalogPricing {
+  const { client, clientGroup, tariff } = resolveClientTariffContext(dataset, options);
+
+  const productOverride = tariff?.priceOverrides?.find((o) => o.productId === product.id && !o.variantId);
+  let finalPrice = productOverride ? productOverride.customPrice : product.salePrice;
+  let appliedDiscount = productOverride
+    ? Math.min(99, Math.max(0, client?.discountPct || 0))
+    : Math.min(
+        99,
+        Math.max(0, product.discountPct || 0, tariff?.discountPct || 0, client?.discountPct || 0, clientGroup?.discountPct || 0)
+      );
+
+  if (tariff?.minPriceFloor && tariff.minPriceFloor > 0 && finalPrice < tariff.minPriceFloor) {
+    finalPrice = tariff.minPriceFloor;
+  }
+
+  const activeVariants = (product.variants || [])
+    .filter((v) => v.active)
+    .map((v) => {
+      const varOverride = tariff?.priceOverrides?.find(
+        (o) => o.productId === product.id && o.variantId === v.id
+      );
+      let vPrice = varOverride ? varOverride.customPrice : v.price;
+      if (tariff?.minPriceFloor && tariff.minPriceFloor > 0 && vPrice < tariff.minPriceFloor) {
+        vPrice = tariff.minPriceFloor;
+      }
+      return {
+        ...v,
+        price: vPrice,
+      };
+    });
+
+  return {
+    salePrice: finalPrice,
+    discountPct: appliedDiscount,
+    currency: tariff?.currency || product.currency || 'EUR',
+    tariff,
+    client,
+    clientGroup,
+    variants: activeVariants,
+  };
+}
+
 export function buildPublicCatalogSnapshot(
   catalog: DigitalCatalog,
-  dataset: CatalogDataset
+  dataset: CatalogDataset,
+  overrides?: { clientId?: string; slug?: string; accessCode?: string }
 ): PublicCatalog {
   const brandMap = new Map(dataset.brands.map((b) => [b.id, b.name]));
   const catMap = new Map(dataset.categories.map((c) => [c.id, c.name]));
-  const tariff = catalog.tariffId ? dataset.tariffs.find((t) => t.id === catalog.tariffId) : undefined;
+
+  const effectiveClientId =
+    overrides && 'clientId' in overrides ? overrides.clientId : catalog.clientId || undefined;
+  const { client, clientGroup, tariff } = resolveClientTariffContext(dataset, {
+    clientId: effectiveClientId,
+    tariffId: catalog.tariffId,
+  });
 
   const selectedIds = new Set<string>();
   catalog.sections.forEach((sec) => sec.productIds.forEach((pid) => selectedIds.add(pid)));
@@ -699,19 +832,11 @@ export function buildPublicCatalogSnapshot(
   selectedIds.forEach((pid) => {
     const p = dataset.products.find((prod) => prod.id === pid);
     if (!p || p.status === 'archived') return;
-    let finalPrice = p.salePrice;
-    let appliedDiscount = p.discountPct || 0;
-    if (tariff) {
-      const override = tariff.priceOverrides?.find((o) => o.productId === p.id && !o.variantId);
-      if (override) {
-        finalPrice = override.customPrice;
-      } else if (tariff.discountPct && tariff.discountPct > 0) {
-        appliedDiscount = Math.max(appliedDiscount, tariff.discountPct);
-      }
-      if (tariff.minPriceFloor && finalPrice < tariff.minPriceFloor) {
-        finalPrice = tariff.minPriceFloor;
-      }
-    }
+
+    const priced = resolveEffectivePricing(p, dataset, {
+      clientId: effectiveClientId,
+      tariffId: catalog.tariffId,
+    });
 
     items.push(
       stripUndefined({
@@ -725,17 +850,17 @@ export function buildPublicCatalogSnapshot(
         sku: p.sku,
         ean13: p.ean13,
         isTestBarcode: p.isTestBarcode,
-        salePrice: finalPrice,
+        salePrice: priced.salePrice,
         vatRate: p.vatRate ?? 21,
-        discountPct: appliedDiscount,
-        currency: tariff?.currency || p.currency || 'EUR',
+        discountPct: priced.discountPct,
+        currency: priced.currency,
         salesUnit: p.salesUnit || 'Ud.',
         status: p.status,
         mainImageUrl: p.mainImageUrl,
         galleryUrls: p.galleryUrls,
         specifications: p.specifications,
         technicalFeatures: p.technicalFeatures,
-        variants: p.variants?.filter((v) => v.active),
+        variants: priced.variants,
         material: p.material,
         dimensions: p.dimensions,
         color: p.color,
@@ -743,10 +868,25 @@ export function buildPublicCatalogSnapshot(
     );
   });
 
+  const resolvedDiscount = Math.min(
+    99,
+    Math.max(0, tariff?.discountPct || 0, client?.discountPct || 0, clientGroup?.discountPct || 0)
+  );
+  const tariffLabel = tariff
+    ? tariff.name
+    : resolvedDiscount > 0
+      ? `Dto. cliente ${resolvedDiscount}%`
+      : '';
+  const effectiveAccessCode = (
+    overrides && 'accessCode' in overrides ? overrides.accessCode : catalog.accessCode
+  )
+    ?.trim()
+    .slice(0, 48);
+
   return {
     ownerId: catalog.ownerId,
     catalogId: catalog.id,
-    slug: catalog.slug,
+    slug: (overrides?.slug || catalog.slug).slice(0, 120),
     name: catalog.name.slice(0, 180),
     description: (catalog.description || '').slice(0, 1500),
     catalogType: catalog.catalogType,
@@ -762,7 +902,19 @@ export function buildPublicCatalogSnapshot(
     visibleFields: catalog.visibleFields,
     sections: (catalog.sections || []).slice(0, 20),
     items: items.slice(0, 100),
+    clientName: client?.tradeName ? client.tradeName.slice(0, 180) : '',
+    clientCode: client?.clientCode ? client.clientCode.slice(0, 48) : '',
+    tariffName: tariffLabel.slice(0, 160),
+    accessCode: effectiveAccessCode || '',
   };
+}
+
+export function buildClientCatalogSlug(baseSlug: string, client: Client): string {
+  const cleanBase = (slugify(baseSlug) || 'catalogo').slice(0, 72);
+  const rawClientPart = slugify(client.clientCode || client.tradeName) || slugify(client.id) || 'cliente';
+  const cleanClient = rawClientPart.slice(0, 38);
+  const combined = `${cleanBase}-cli-${cleanClient}`.replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 120);
+  return combined || `cat-cli-${Date.now().toString(36)}`;
 }
 
 export async function publishOrSyncDigitalCatalog(
@@ -837,18 +989,148 @@ export async function publishOrSyncDigitalCatalog(
         updatedAt: serverTimestamp(),
       });
     }
-
-    await logAudit(
-      'digitalCatalogs',
-      catalog.name,
-      'publish',
-      publishState
-        ? `Catálogo digital publicado en enlace público /?catalog=${catalog.slug}`
-        : `Catálogo digital despublicado (${catalog.slug})`,
-      catalog.id
-    );
   } catch (error) {
     handleFirestoreError(error, OperationType.WRITE, `publicCatalogs/${catalog.slug}`);
+  }
+
+  await safeLogAudit(
+    'digitalCatalogs',
+    catalog.name,
+    'publish',
+    publishState
+      ? `Catálogo digital publicado en enlace público /?catalog=${catalog.slug}`
+      : `Catálogo digital despublicado (${catalog.slug})`,
+    catalog.id
+  );
+}
+
+export async function publishClientCatalogLink(
+  catalog: DigitalCatalog,
+  dataset: CatalogDataset,
+  client: Client,
+  accessCode = ''
+): Promise<PublicCatalog> {
+  const clientSlug = buildClientCatalogSlug(catalog.slug || catalog.id, client);
+  const effectiveCatalog: DigitalCatalog = {
+    ...catalog,
+    published: true,
+    clientId: client.id,
+    accessCode: accessCode.trim().slice(0, 48),
+  };
+  const snapshot = buildPublicCatalogSnapshot(effectiveCatalog, dataset, {
+    clientId: client.id,
+    slug: clientSlug,
+    accessCode: accessCode.trim().slice(0, 48),
+  });
+
+  if (currentStorageMode === 'local') {
+    const now = new Date().toISOString();
+    const pubMap = readPublicCatalogsMap();
+    const saved: PublicCatalog = {
+      ...snapshot,
+      id: clientSlug,
+      published: true,
+      createdAt: pubMap[clientSlug]?.createdAt || now,
+      updatedAt: now,
+    };
+    pubMap[clientSlug] = saved;
+    writePublicCatalogsMap(pubMap);
+
+    const localDataset = readStoredDataset() || dataset;
+    appendLocalAuditLog(
+      localDataset,
+      'digitalCatalogs',
+      `${catalog.name} · ${client.tradeName}`,
+      'publish',
+      `Enlace personalizado generado para ${client.tradeName} (/?catalog=${clientSlug})`,
+      catalog.id
+    );
+    writeStoredDataset(localDataset);
+    return saved;
+  }
+
+  const { uid } = getUidOrThrow();
+  const pubRef = doc(db, 'publicCatalogs', clientSlug);
+  const cleanSnapshot = stripUndefined(snapshot as unknown as Record<string, unknown>);
+  delete cleanSnapshot.id;
+  delete cleanSnapshot.createdAt;
+  delete cleanSnapshot.updatedAt;
+
+  try {
+    const existingPub = await getDoc(pubRef);
+    if (existingPub.exists()) {
+      await updateDoc(pubRef, {
+        ...cleanSnapshot,
+        published: true,
+        updatedAt: serverTimestamp(),
+      });
+    } else {
+      await setDoc(pubRef, {
+        ...cleanSnapshot,
+        ownerId: uid,
+        catalogId: catalog.id,
+        slug: clientSlug,
+        published: true,
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
+    }
+  } catch (error) {
+    handleFirestoreError(error, OperationType.WRITE, `publicCatalogs/${clientSlug}`);
+  }
+
+  await safeLogAudit(
+    'digitalCatalogs',
+    `${catalog.name} · ${client.tradeName}`,
+    'publish',
+    `Enlace personalizado generado para cliente ${client.tradeName} (/?catalog=${clientSlug})`,
+    catalog.id
+  );
+
+  return {
+    ...snapshot,
+    id: clientSlug,
+    published: true,
+  };
+}
+
+export async function listPublishedCatalogLinks(catalogId: string): Promise<PublicCatalog[]> {
+  if (!catalogId) return [];
+  if (currentStorageMode === 'local') {
+    return Object.values(readPublicCatalogsMap()).filter(
+      (p) => p.catalogId === catalogId && p.published
+    );
+  }
+  const { uid } = getUidOrThrow();
+  try {
+    const q = query(collection(db, 'publicCatalogs'), where('ownerId', '==', uid), limit(150));
+    const snap = await getDocs(q);
+    return snap.docs
+      .map((d) => ({ id: d.id, ...(d.data() as Record<string, unknown>) }) as unknown as PublicCatalog)
+      .filter((p) => p.catalogId === catalogId && p.published);
+  } catch (error) {
+    handleFirestoreError(error, OperationType.LIST, 'publicCatalogs');
+  }
+}
+
+export async function unpublishCatalogLinkBySlug(slug: string): Promise<void> {
+  const cleanSlug = slug.trim();
+  if (!isValidCatalogSlug(cleanSlug)) return;
+
+  if (currentStorageMode === 'local') {
+    const pubMap = readPublicCatalogsMap();
+    if (pubMap[cleanSlug]) {
+      delete pubMap[cleanSlug];
+      writePublicCatalogsMap(pubMap);
+    }
+    return;
+  }
+
+  getUidOrThrow();
+  try {
+    await deleteDoc(doc(db, 'publicCatalogs', cleanSlug));
+  } catch (error) {
+    handleFirestoreError(error, OperationType.DELETE, `publicCatalogs/${cleanSlug}`);
   }
 }
 
@@ -1733,7 +2015,7 @@ export async function deleteDemoDataset(dataset: CatalogDataset): Promise<void> 
   } catch (error) {
     handleFirestoreError(error, OperationType.DELETE, 'demo_dataset');
   }
-  await logAudit(
+  await safeLogAudit(
     'workspace',
     'Datos de prueba',
     'delete',

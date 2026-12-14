@@ -4,15 +4,24 @@ import {
   Building2,
   Camera,
   ChevronRight,
+  Download,
   FileText,
+  Globe,
   Package,
   Search,
+  UserCheck,
 } from 'lucide-react';
 import { LanguageSwitcher, useI18n } from '../../i18n/I18nContext';
-import type { CatalogDataset, Product, ProductVariant } from '../../types/catalog';
+import {
+  buildPublicCatalogSnapshot,
+  describeClientTariffSummary,
+} from '../../services/catalogService';
+import type { CatalogDataset, Product, ProductVariant, PublicCatalog } from '../../types/catalog';
+import { exportCatalogToPdf } from '../../utils/catalogPdf';
 import { computePriceWithVat, formatCurrency } from '../../utils/formatters';
 import { sanitizeDownloadHref, sanitizeMediaSrc } from '../../utils/urlSecurity';
 import { BarcodeDisplay, BarcodeScannerModal } from '../ui/BarcodeDisplay';
+import { PublicCatalogPage } from './PublicCatalogPage';
 
 interface ClientScannerViewProps {
   dataset: CatalogDataset;
@@ -29,7 +38,11 @@ export const ClientScannerView: React.FC<ClientScannerViewProps> = ({
   onBackToLanding,
   onSwitchToManager,
 }) => {
-  const { tr } = useI18n();
+  const { lang, tr } = useI18n();
+  const [clientTab, setClientTab] = useState<'scanner' | 'catalogs'>('scanner');
+  const [selectedClientId, setSelectedClientId] = useState<string>('');
+  const [activeCatalogSnapshot, setActiveCatalogSnapshot] = useState<PublicCatalog | null>(null);
+  const [pdfBusyId, setPdfBusyId] = useState<string>('');
   const [scannerOpen, setScannerOpen] = useState(false);
   const [manualQuery, setManualQuery] = useState('');
   const [lastScannedCode, setLastScannedCode] = useState('');
@@ -154,11 +167,20 @@ export const ClientScannerView: React.FC<ClientScannerViewProps> = ({
 
   const displayImage = sanitizeMediaSrc(activeImageUrl) || productGallery[0] || '';
 
+  if (activeCatalogSnapshot) {
+    return (
+      <PublicCatalogPage
+        catalog={activeCatalogSnapshot}
+        onExitPublicView={() => setActiveCatalogSnapshot(null)}
+      />
+    );
+  }
+
   return (
     <div className="min-h-screen bg-slate-50 flex flex-col">
       {/* Mobile-first compact Top Bar (<= 56px, respects 15% mobile sticky cap) */}
       <header className="sticky top-0 z-30 h-14 bg-white/95 backdrop-blur-md border-b border-slate-200 px-4 sm:px-6">
-        <div className="max-w-5xl mx-auto h-full flex items-center justify-between gap-4">
+        <div className="max-w-5xl mx-auto h-full flex items-center justify-between gap-3">
           <button
             type="button"
             onClick={selectedProduct ? () => setSelectedProductId(null) : onBackToLanding}
@@ -170,9 +192,32 @@ export const ClientScannerView: React.FC<ClientScannerViewProps> = ({
             </span>
           </button>
 
-          <span className="text-base font-bold tracking-tight text-slate-900 font-display whitespace-nowrap truncate">
-            CatalogLab
-          </span>
+          {!selectedProduct ? (
+            <div className="inline-flex items-center p-1 bg-slate-100 rounded-lg text-xs font-medium shrink-0">
+              <button
+                type="button"
+                onClick={() => setClientTab('scanner')}
+                className={`px-2.5 py-1 rounded-md transition-colors whitespace-nowrap ${
+                  clientTab === 'scanner' ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-600'
+                }`}
+              >
+                {tr('Escáner', 'Scanner')}
+              </button>
+              <button
+                type="button"
+                onClick={() => setClientTab('catalogs')}
+                className={`px-2.5 py-1 rounded-md transition-colors whitespace-nowrap ${
+                  clientTab === 'catalogs' ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-600'
+                }`}
+              >
+                {tr('Catálogos online', 'Online catalogs')}
+              </button>
+            </div>
+          ) : (
+            <span className="text-base font-bold tracking-tight text-slate-900 font-display whitespace-nowrap truncate">
+              CatalogLab
+            </span>
+          )}
 
           <div className="flex items-center gap-2 shrink-0">
             <LanguageSwitcher compact />
@@ -190,7 +235,138 @@ export const ClientScannerView: React.FC<ClientScannerViewProps> = ({
 
       {/* Main Content */}
       <main className={`flex-1 max-w-5xl w-full mx-auto px-4 sm:px-6 py-6 ${selectedProduct ? 'pb-24' : 'pb-10'}`}>
-        {!selectedProduct ? (
+        {!selectedProduct && clientTab === 'catalogs' ? (
+          <div className="space-y-6">
+            {/* Client Account Pricing Selector */}
+            <section className="bg-white border border-slate-200 rounded-2xl p-6 flex flex-col md:flex-row md:items-center justify-between gap-4">
+              <div className="space-y-1">
+                <p className="text-xs font-medium text-blue-700 inline-flex items-center gap-1.5">
+                  <UserCheck className="w-3.5 h-3.5" />
+                  {tr('Cuenta de cliente y precios personalizados', 'Client account & personalized pricing')}
+                </p>
+                <h1 className="text-xl sm:text-2xl font-bold text-slate-900">
+                  {tr('Catálogos digitales online y PDF', 'Online digital catalogs & PDF')}
+                </h1>
+                <p className="text-xs text-slate-600">
+                  {tr(
+                    'Selecciona una cuenta de cliente para consultar cada catálogo con su tarifa negociada y descargarlo en PDF.',
+                    'Select a client account to open each catalog with its negotiated pricing and download it as a PDF.'
+                  )}
+                </p>
+              </div>
+
+              <div className="w-full md:w-72 shrink-0 space-y-1">
+                <label className="block text-xs font-medium text-slate-700">
+                  {tr('Acceder con cuenta de cliente', 'Sign in as client account')}
+                </label>
+                <select
+                  value={selectedClientId}
+                  onChange={(e) => setSelectedClientId(e.target.value)}
+                  className="w-full px-3 py-2 text-sm bg-white border border-slate-300 rounded-xl"
+                >
+                  <option value="">{tr('Catálogo general (tarifa estándar)', 'General catalog (standard pricing)')}</option>
+                  {dataset.clients.map((c) => {
+                    const summary = describeClientTariffSummary(dataset, c.id);
+                    return (
+                      <option key={c.id} value={c.id}>
+                        {c.tradeName}
+                        {summary.discountPct > 0 ? ` (-${summary.discountPct}%)` : ''}
+                      </option>
+                    );
+                  })}
+                </select>
+              </div>
+            </section>
+
+            {/* Published / Available Digital Catalogs */}
+            {dataset.digitalCatalogs.length === 0 ? (
+              <div className="bg-white border border-slate-200 rounded-2xl p-10 text-center space-y-3">
+                <Globe className="w-9 h-9 text-slate-300 mx-auto" />
+                <p className="text-sm font-medium text-slate-800">
+                  {tr('Aún no hay catálogos digitales creados', 'No digital catalogs created yet')}
+                </p>
+                <p className="text-xs text-slate-500">
+                  {tr(
+                    'Entra como Gestor > Catálogos Digitales para crear y publicar un catálogo con enlace web y PDF.',
+                    'Go to Manager > Digital Catalogs to create and publish a catalog with web link and PDF.'
+                  )}
+                </p>
+              </div>
+            ) : (
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
+                {dataset.digitalCatalogs.map((cat) => {
+                  const snapshot = buildPublicCatalogSnapshot(
+                    cat,
+                    dataset,
+                    selectedClientId ? { clientId: selectedClientId } : undefined
+                  );
+                  const isPdfBusy = pdfBusyId === cat.id;
+                  return (
+                    <article
+                      key={cat.id}
+                      className="bg-white border border-slate-200 rounded-2xl overflow-hidden flex flex-col justify-between"
+                    >
+                      {sanitizeMediaSrc(cat.coverImageUrl) && (
+                        <div className="aspect-[16/9] bg-slate-100 overflow-hidden">
+                          <img
+                            src={sanitizeMediaSrc(cat.coverImageUrl)}
+                            alt={cat.name}
+                            referrerPolicy="no-referrer"
+                            className="w-full h-full object-cover"
+                          />
+                        </div>
+                      )}
+                      <div className="p-5 flex-1 flex flex-col justify-between gap-4">
+                        <div className="space-y-1.5">
+                          <p className="text-xs text-slate-500">
+                            {cat.published ? tr('Publicado online', 'Published online') : tr('Vista previa', 'Preview')}
+                            {' · '}
+                            {snapshot.items.length} {tr('artículos', 'items')}
+                            {snapshot.tariffName ? ` · ${snapshot.tariffName}` : ''}
+                          </p>
+                          <h2 className="text-lg font-bold text-slate-900">{cat.coverTitle || cat.name}</h2>
+                          {(cat.coverSubtitle || cat.description) && (
+                            <p className="text-xs text-slate-600 line-clamp-2">
+                              {cat.coverSubtitle || cat.description}
+                            </p>
+                          )}
+                          {snapshot.clientName && (
+                            <p className="text-xs font-medium text-blue-700 pt-1">
+                              {tr('Precios para:', 'Prices for:')} {snapshot.clientName}
+                            </p>
+                          )}
+                        </div>
+
+                        <div className="flex flex-wrap items-center gap-2 pt-2 border-t border-slate-100">
+                          <button
+                            type="button"
+                            onClick={() => setActiveCatalogSnapshot(snapshot)}
+                            className="flex-1 min-h-[40px] px-3 py-2 text-xs font-semibold text-white bg-slate-900 hover:bg-slate-800 rounded-xl inline-flex items-center justify-center gap-1.5 whitespace-nowrap"
+                          >
+                            <Globe className="w-3.5 h-3.5" />
+                            <span>{tr('Ver catálogo online', 'View online catalog')}</span>
+                          </button>
+                          <button
+                            type="button"
+                            disabled={isPdfBusy}
+                            onClick={() => {
+                              setPdfBusyId(cat.id);
+                              void exportCatalogToPdf(snapshot, lang).finally(() => setPdfBusyId(''));
+                            }}
+                            className="min-h-[40px] px-3.5 py-2 text-xs font-medium text-slate-800 bg-slate-100 hover:bg-slate-200 rounded-xl inline-flex items-center gap-1.5 whitespace-nowrap shrink-0"
+                          >
+                            <Download className="w-3.5 h-3.5" />
+                            <span>{isPdfBusy ? tr('Generando...', 'Generating...') : tr('Descargar PDF', 'Download PDF')}</span>
+                          </button>
+                        </div>
+                      </div>
+                    </article>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+        ) : !selectedProduct ? (
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
             {/* Primary Scan CTA Column */}
             <section className="lg:col-span-5 bg-white border border-slate-200 rounded-2xl p-6 space-y-5">

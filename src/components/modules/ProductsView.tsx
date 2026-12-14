@@ -62,6 +62,7 @@ import {
   generateStructuredEan13,
   generateStructuredSku,
   resolveGs1PrefixForCountry,
+  suggestTaxonomyCode,
   validateEan13,
 } from '../../utils/barcode';
 import { computeMarginAndMarkup, formatCurrency, formatDate } from '../../utils/formatters';
@@ -349,7 +350,8 @@ export const ProductsView: React.FC<ProductsViewProps> = ({
   };
 
   const buildSanitizedProductPayload = (
-    source: Partial<Product>
+    source: Partial<Product>,
+    previous?: Product | null
   ): Omit<Product, 'id' | 'ownerId' | 'createdAt' | 'updatedAt'> => {
     const rawCost = Math.max(0, safeNum(source.costPrice, 0));
     const rawSale = Math.max(0, safeNum(source.salePrice, 0));
@@ -357,7 +359,7 @@ export const ProductsView: React.FC<ProductsViewProps> = ({
 
     const validAttTypes = new Set(['pdf', 'datasheet', 'manual', 'certificate', 'catalog']);
 
-    return {
+    const fullPayload: Omit<Product, 'id' | 'ownerId' | 'createdAt' | 'updatedAt'> = {
       name: safeStr(source.name, 200),
       shortDescription: safeStr(source.shortDescription, 500),
       longDescription: safeStr(source.longDescription, 5000),
@@ -453,23 +455,70 @@ export const ProductsView: React.FC<ProductsViewProps> = ({
         : [],
       updatedByEmail: safeStr(userEmail, 160) || 'usuario@cataloglab.app',
     };
+
+    const requiredKeys = new Set([
+      'name',
+      'status',
+      'sourcingType',
+      'salePrice',
+      'costPrice',
+      'vatRate',
+      'marginPct',
+      'markupPct',
+      'discountPct',
+      'currency',
+      'isTestBarcode',
+      'updatedByEmail',
+    ]);
+
+    const compact: Record<string, unknown> = {};
+    for (const [key, val] of Object.entries(fullPayload)) {
+      if (requiredKeys.has(key)) {
+        compact[key] = val;
+        continue;
+      }
+      const prevVal = previous ? (previous as unknown as Record<string, unknown>)[key] : undefined;
+      const hadPrevValue = Array.isArray(prevVal)
+        ? prevVal.length > 0
+        : typeof prevVal === 'string'
+          ? prevVal.length > 0
+          : prevVal !== undefined && prevVal !== null;
+
+      if (typeof val === 'string') {
+        if (val.length > 0 || hadPrevValue) compact[key] = val;
+      } else if (Array.isArray(val)) {
+        if (val.length > 0 || hadPrevValue) compact[key] = val;
+      } else if (val !== undefined) {
+        compact[key] = val;
+      }
+    }
+
+    return compact as Omit<Product, 'id' | 'ownerId' | 'createdAt' | 'updatedAt'>;
   };
 
   const formatActionError = (err: unknown): string => {
     const raw = err instanceof Error ? err.message : String(err);
     try {
-      const parsed = JSON.parse(raw) as { error?: string; path?: string; operationType?: string };
+      const parsed = JSON.parse(raw) as { error?: string; code?: string; path?: string; operationType?: string };
       if (parsed?.error) {
-        if (parsed.error.toLowerCase().includes('permission') || parsed.error.toLowerCase().includes('insufficient')) {
+        const msg = parsed.error.toLowerCase();
+        const code = (parsed.code || '').toLowerCase();
+        if (code.includes('permission') || msg.includes('permission') || msg.includes('insufficient')) {
           return tr(
             `Permisos insuficientes en Firestore (${parsed.operationType || 'escritura'} en ${parsed.path || 'productos'}). Verifica que tu sesión de Google esté activa y vuelve a intentarlo.`,
             `Insufficient Firestore permissions (${parsed.operationType || 'write'} on ${parsed.path || 'products'}). Verify your Google session is active and try again.`
           );
         }
-        if (parsed.error.toLowerCase().includes('quota')) {
+        if (code.includes('resource-exhausted') || msg.includes('quota')) {
           return tr(
             'Se ha alcanzado la cuota diaria de escritura en Firestore. Inténtalo de nuevo más tarde.',
             'Daily Firestore write quota has been reached. Please try again later.'
+          );
+        }
+        if (code.includes('invalid-argument') || msg.includes('exceeds the maximum') || msg.includes('1048576')) {
+          return tr(
+            'La ficha supera el límite de tamaño de Firestore (1 MB). Reduce imágenes o adjuntos.',
+            'Product sheet exceeds Firestore 1 MB document limit. Reduce images or attachments.'
           );
         }
         return `${tr('Error al guardar en base de datos:', 'Database save error:')} ${parsed.error}`;
@@ -507,15 +556,18 @@ export const ProductsView: React.FC<ProductsViewProps> = ({
         categoryNum: getTaxonomyNumericCode(p.categoryId, ['category']),
         sequenceOrder: seq,
       }).code;
-      const copyPayload = buildSanitizedProductPayload({
-        ...emptyProduct(p.currency, p.vatRate),
-        ...p,
-        name: `${p.name} (${tr('Copia', 'Copy')})`,
-        sku: dupSku,
-        internalRef: generateInternalRef(seq),
-        ean13: dupEan,
-        isTestBarcode: false,
-      });
+      const copyPayload = buildSanitizedProductPayload(
+        {
+          ...emptyProduct(p.currency, p.vatRate),
+          ...p,
+          name: `${p.name} (${tr('Copia', 'Copy')})`,
+          sku: dupSku,
+          internalRef: generateInternalRef(seq),
+          ean13: dupEan,
+          isTestBarcode: false,
+        },
+        null
+      );
 
       const approxBytes = new Blob([JSON.stringify(copyPayload)]).size;
       if (approxBytes > 920000) {
@@ -674,7 +726,7 @@ export const ProductsView: React.FC<ProductsViewProps> = ({
         isTestBarcode: false,
         attributes: attrs,
         price: Number(form.salePrice) || 0,
-        imageUrl: form.mainImageUrl || '',
+        imageUrl: '',
         active: true,
       };
     });
@@ -748,7 +800,7 @@ export const ProductsView: React.FC<ProductsViewProps> = ({
       }
     }
 
-    const payload = buildSanitizedProductPayload(form);
+    const payload = buildSanitizedProductPayload(form, editingProduct);
 
     const approxBytes = new Blob([JSON.stringify(payload)]).size;
     if (approxBytes > 920000) {
@@ -877,10 +929,10 @@ export const ProductsView: React.FC<ProductsViewProps> = ({
     else if (nodeType === 'subfamily') parentId = form.familyId || form.subcategoryId || form.categoryId || '';
     else if (nodeType === 'line') parentId = form.subfamilyId || form.familyId || form.subcategoryId || form.categoryId || '';
 
-    const code = name
-      .toUpperCase()
-      .replace(/[^A-Z0-9]/g, '')
-      .slice(0, 3);
+    const code = suggestTaxonomyCode(
+      name,
+      dataset.categories.map((c) => c.code || '')
+    );
     try {
       const created = await createRecord(
         'categories',
@@ -901,6 +953,78 @@ export const ProductsView: React.FC<ProductsViewProps> = ({
       setFormError(formatActionError(err));
       return null;
     }
+  };
+
+  const isNodeDescendantOf = (nodeId: string | undefined, ancestorId: string): boolean => {
+    if (!nodeId || !ancestorId) return false;
+    let cur = catMap.get(nodeId);
+    const seen = new Set<string>();
+    while (cur && !seen.has(cur.id)) {
+      if (cur.parentId === ancestorId) return true;
+      seen.add(cur.id);
+      cur = cur.parentId ? catMap.get(cur.parentId) : undefined;
+    }
+    return false;
+  };
+
+  const handleClassificationChange = (
+    field: 'categoryId' | 'subcategoryId' | 'familyId' | 'subfamilyId' | 'lineId',
+    val: string
+  ) => {
+    setForm((prev) => {
+      const next = { ...prev, [field]: val };
+
+      if (!val) {
+        if (field === 'categoryId') {
+          next.subcategoryId = '';
+          next.familyId = '';
+          next.subfamilyId = '';
+          next.lineId = '';
+        } else if (field === 'subcategoryId') {
+          next.familyId = '';
+          next.subfamilyId = '';
+          next.lineId = '';
+        } else if (field === 'familyId') {
+          next.subfamilyId = '';
+          next.lineId = '';
+        } else if (field === 'subfamilyId') {
+          next.lineId = '';
+        }
+        return next;
+      }
+
+      if (field === 'categoryId') {
+        if (next.subcategoryId && !isNodeDescendantOf(next.subcategoryId, val)) next.subcategoryId = '';
+        if (next.familyId && !isNodeDescendantOf(next.familyId, val)) next.familyId = '';
+        if (next.subfamilyId && !isNodeDescendantOf(next.subfamilyId, val)) next.subfamilyId = '';
+        if (next.lineId && !isNodeDescendantOf(next.lineId, val)) next.lineId = '';
+      } else if (field === 'subcategoryId') {
+        if (next.familyId && !isNodeDescendantOf(next.familyId, val)) next.familyId = '';
+        if (next.subfamilyId && !isNodeDescendantOf(next.subfamilyId, val)) next.subfamilyId = '';
+        if (next.lineId && !isNodeDescendantOf(next.lineId, val)) next.lineId = '';
+      } else if (field === 'familyId') {
+        if (next.subfamilyId && !isNodeDescendantOf(next.subfamilyId, val)) next.subfamilyId = '';
+        if (next.lineId && !isNodeDescendantOf(next.lineId, val)) next.lineId = '';
+      } else if (field === 'subfamilyId') {
+        if (next.lineId && !isNodeDescendantOf(next.lineId, val)) next.lineId = '';
+      }
+
+      // Walk upward so selecting a deeper node automatically fills its parent levels
+      let cur = catMap.get(val);
+      const seen = new Set<string>();
+      while (cur?.parentId && !seen.has(cur.id)) {
+        seen.add(cur.id);
+        const parent = catMap.get(cur.parentId);
+        if (!parent) break;
+        if (parent.nodeType === 'category') next.categoryId = parent.id;
+        else if (parent.nodeType === 'subcategory') next.subcategoryId = parent.id;
+        else if (parent.nodeType === 'family') next.familyId = parent.id;
+        else if (parent.nodeType === 'subfamily') next.subfamilyId = parent.id;
+        cur = parent;
+      }
+
+      return next;
+    });
   };
 
   const handleQuickCreateSupplier = async (rawTradeName: string): Promise<string | null> => {
@@ -1932,27 +2056,51 @@ export const ProductsView: React.FC<ProductsViewProps> = ({
                               ['subfamilyId', 'subfamily', tr('Subfamilia', 'Subfamily')],
                               ['lineId', 'line', tr('Línea', 'Line')],
                             ] as const
-                          ).map(([field, nodeType, label]) => (
-                            <div key={field}>
-                              <label className="block text-xs font-medium text-slate-700 mb-1">{label}</label>
-                              <SearchableCreatableSelect
-                                value={(form[field] as string) || ''}
-                                onChange={(val) => setForm({ ...form, [field]: val })}
-                                options={dataset.categories
-                                  .filter((c) => c.nodeType === nodeType)
-                                  .map((c) => ({
-                                    value: c.id,
-                                    label: c.name,
-                                    sublabel: c.code ? `${tr('Cód', 'Code')}: ${c.code}` : undefined,
-                                  }))}
-                                emptyOptionLabel="—"
-                                placeholder={`${tr('Elegir', 'Select')} ${label.toLowerCase()}...`}
-                                searchPlaceholder={`${tr('Buscar o crear', 'Search or create')} ${label.toLowerCase()}...`}
-                                createLabel={`${tr('Crear', 'Create')} ${label.toLowerCase()}`}
-                                onCreateNew={(name) => handleQuickCreateCategoryNode(name, nodeType)}
-                              />
-                            </div>
-                          ))}
+                          ).map(([field, nodeType, label]) => {
+                            const selectedAncestorId =
+                              field === 'subcategoryId'
+                                ? form.categoryId
+                                : field === 'familyId'
+                                  ? form.subcategoryId || form.categoryId
+                                  : field === 'subfamilyId'
+                                    ? form.familyId || form.subcategoryId || form.categoryId
+                                    : field === 'lineId'
+                                      ? form.subfamilyId || form.familyId || form.subcategoryId || form.categoryId
+                                      : '';
+
+                            const allOfLevel = dataset.categories.filter((c) => c.nodeType === nodeType);
+                            const branchFiltered = selectedAncestorId
+                              ? allOfLevel.filter(
+                                  (c) => c.parentId === selectedAncestorId || isNodeDescendantOf(c.id, selectedAncestorId)
+                                )
+                              : allOfLevel;
+                            const visibleOptions = (selectedAncestorId ? branchFiltered : allOfLevel).map((c) => {
+                              const parentName = c.parentId ? catMap.get(c.parentId)?.name : '';
+                              const codeLabel = c.code ? `${tr('Cód', 'Code')}: ${c.code}` : '';
+                              const sublabel = [parentName, codeLabel].filter(Boolean).join(' · ') || undefined;
+                              return {
+                                value: c.id,
+                                label: c.name,
+                                sublabel,
+                              };
+                            });
+
+                            return (
+                              <div key={field}>
+                                <label className="block text-xs font-medium text-slate-700 mb-1">{label}</label>
+                                <SearchableCreatableSelect
+                                  value={(form[field] as string) || ''}
+                                  onChange={(val) => handleClassificationChange(field, val)}
+                                  options={visibleOptions}
+                                  emptyOptionLabel="—"
+                                  placeholder={`${tr('Elegir', 'Select')} ${label.toLowerCase()}...`}
+                                  searchPlaceholder={`${tr('Buscar o crear', 'Search or create')} ${label.toLowerCase()}...`}
+                                  createLabel={`${tr('Crear', 'Create')} ${label.toLowerCase()}`}
+                                  onCreateNew={(name) => handleQuickCreateCategoryNode(name, nodeType)}
+                                />
+                              </div>
+                            );
+                          })}
                         </div>
                       </div>
                     )}

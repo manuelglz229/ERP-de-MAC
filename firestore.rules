@@ -109,9 +109,10 @@ service cloud.firestore {
         && data.updatedAt is timestamp;
     }
 
-    function isValidProduct(data) {
-      return data.keys().hasAll(['ownerId', 'name', 'status', 'salePrice', 'currency', 'createdAt', 'updatedAt'])
-        && data.keys().hasOnly([
+    function isValidProductCore(d) {
+      let k = d.keys();
+      return k.hasAll(['ownerId', 'name', 'status', 'salePrice', 'currency', 'createdAt', 'updatedAt'])
+        && k.hasOnly([
           'ownerId', 'name', 'shortDescription', 'longDescription', 'internalRef', 'sku', 'ean13',
           'isTestBarcode', 'sourcingType', 'brandId', 'manufacturerId', 'model', 'productType', 'status',
           'categoryId', 'subcategoryId', 'familyId', 'subfamilyId', 'lineId',
@@ -122,55 +123,65 @@ service cloud.firestore {
           'mainImageUrl', 'galleryUrls', 'attachments', 'variants', 'updatedByEmail',
           'createdAt', 'updatedAt'
         ])
-        && data.ownerId is string && data.ownerId.size() <= 128 && data.ownerId == request.auth.uid
-        && data.name is string && data.name.size() >= 1 && data.name.size() <= 200
-        && data.status in ['active', 'inactive', 'discontinued', 'archived']
-        && (!('sourcingType' in data) || data.sourcingType in ['own', 'purchased'])
-        && data.salePrice is number && data.salePrice >= 0
-        && data.currency is string && data.currency.size() >= 1 && data.currency.size() <= 8
-        && isOptString(data, 'shortDescription', 500)
-        && isOptString(data, 'longDescription', 5000)
-        && isOptString(data, 'internalRef', 80)
-        && isOptString(data, 'sku', 80)
-        && isOptString(data, 'ean13', 20)
-        && isOptBool(data, 'isTestBarcode')
-        && isOptString(data, 'brandId', 128)
-        && isOptString(data, 'manufacturerId', 128)
-        && isOptString(data, 'model', 120)
-        && isOptString(data, 'productType', 100)
-        && isOptString(data, 'categoryId', 128)
-        && isOptString(data, 'subcategoryId', 128)
-        && isOptString(data, 'familyId', 128)
-        && isOptString(data, 'subfamilyId', 128)
-        && isOptString(data, 'lineId', 128)
-        && isOptString(data, 'material', 200)
-        && isOptString(data, 'composition', 400)
-        && isOptString(data, 'color', 80)
-        && isOptString(data, 'size', 80)
-        && isOptString(data, 'weight', 64)
-        && isOptString(data, 'dimensions', 120)
-        && isOptString(data, 'unitOfMeasure', 32)
-        && isOptString(data, 'technicalFeatures', 3000)
-        && isOptMapList(data, 'specifications', 40)
-        && isOptString(data, 'originCountry', 100)
-        && isOptString(data, 'manufacturingCountry', 100)
-        && isOptString(data, 'warranty', 160)
-        && isOptString(data, 'notes', 2000)
-        && isOptNumber(data, 'costPrice')
-        && isOptNumber(data, 'vatRate')
-        && isOptNumber(data, 'marginPct')
-        && isOptNumber(data, 'markupPct')
-        && isOptNumber(data, 'discountPct')
-        && isOptString(data, 'salesUnit', 48)
-        && isOptMapList(data, 'volumePrices', 10)
-        && isOptString(data, 'commercialStatus', 64)
-        && isOptString(data, 'mainImageUrl', 250000)
-        && isOptStringList(data, 'galleryUrls', 10)
-        && isOptMapList(data, 'attachments', 15)
-        && isOptMapList(data, 'variants', 30)
-        && isOptString(data, 'updatedByEmail', 160)
-        && data.createdAt is timestamp
-        && data.updatedAt is timestamp;
+        && d.ownerId is string && d.ownerId.size() <= 128 && d.ownerId == request.auth.uid
+        && d.name is string && d.name.size() >= 1 && d.name.size() <= 200
+        && d.status in ['active', 'inactive', 'discontinued', 'archived']
+        && (!('sourcingType' in d) || d.sourcingType in ['own', 'purchased'])
+        && d.salePrice is number && d.salePrice >= 0
+        && d.currency is string && d.currency.size() >= 1 && d.currency.size() <= 8
+        && d.createdAt is timestamp
+        && d.updatedAt is timestamp;
+    }
+
+    function isValidProductIdsAndText(d) {
+      return (!('shortDescription' in d) || (d.shortDescription is string && d.shortDescription.size() <= 500))
+        && (!('longDescription' in d) || (d.longDescription is string && d.longDescription.size() <= 5000))
+        && (!('internalRef' in d) || (d.internalRef is string && d.internalRef.size() <= 80))
+        && (!('sku' in d) || (d.sku is string && d.sku.size() <= 80))
+        && (!('ean13' in d) || (d.ean13 is string && d.ean13.size() <= 20))
+        && (!('isTestBarcode' in d) || d.isTestBarcode is bool)
+        && (!('brandId' in d) || (d.brandId is string && d.brandId.size() <= 128))
+        && (!('manufacturerId' in d) || (d.manufacturerId is string && d.manufacturerId.size() <= 128))
+        && (!('model' in d) || (d.model is string && d.model.size() <= 120))
+        && (!('productType' in d) || (d.productType is string && d.productType.size() <= 100))
+        && (!('categoryId' in d) || (d.categoryId is string && d.categoryId.size() <= 128))
+        && (!('subcategoryId' in d) || (d.subcategoryId is string && d.subcategoryId.size() <= 128))
+        && (!('familyId' in d) || (d.familyId is string && d.familyId.size() <= 128))
+        && (!('subfamilyId' in d) || (d.subfamilyId is string && d.subfamilyId.size() <= 128))
+        && (!('lineId' in d) || (d.lineId is string && d.lineId.size() <= 128))
+        && (!('updatedByEmail' in d) || (d.updatedByEmail is string && d.updatedByEmail.size() <= 160));
+    }
+
+    function isValidProductSpecsAndPricing(d) {
+      return (!('material' in d) || (d.material is string && d.material.size() <= 200))
+        && (!('composition' in d) || (d.composition is string && d.composition.size() <= 400))
+        && (!('color' in d) || (d.color is string && d.color.size() <= 80))
+        && (!('size' in d) || (d.size is string && d.size.size() <= 80))
+        && (!('weight' in d) || (d.weight is string && d.weight.size() <= 64))
+        && (!('dimensions' in d) || (d.dimensions is string && d.dimensions.size() <= 120))
+        && (!('unitOfMeasure' in d) || (d.unitOfMeasure is string && d.unitOfMeasure.size() <= 32))
+        && (!('technicalFeatures' in d) || (d.technicalFeatures is string && d.technicalFeatures.size() <= 3000))
+        && (!('specifications' in d) || (d.specifications is list && d.specifications.size() <= 40 && (d.specifications.size() == 0 || d.specifications[0] is map)))
+        && (!('originCountry' in d) || (d.originCountry is string && d.originCountry.size() <= 100))
+        && (!('manufacturingCountry' in d) || (d.manufacturingCountry is string && d.manufacturingCountry.size() <= 100))
+        && (!('warranty' in d) || (d.warranty is string && d.warranty.size() <= 160))
+        && (!('notes' in d) || (d.notes is string && d.notes.size() <= 2000))
+        && (!('costPrice' in d) || d.costPrice is number)
+        && (!('vatRate' in d) || d.vatRate is number)
+        && (!('marginPct' in d) || d.marginPct is number)
+        && (!('markupPct' in d) || d.markupPct is number)
+        && (!('discountPct' in d) || d.discountPct is number)
+        && (!('salesUnit' in d) || (d.salesUnit is string && d.salesUnit.size() <= 48))
+        && (!('volumePrices' in d) || (d.volumePrices is list && d.volumePrices.size() <= 10 && (d.volumePrices.size() == 0 || d.volumePrices[0] is map)))
+        && (!('commercialStatus' in d) || (d.commercialStatus is string && d.commercialStatus.size() <= 64))
+        && (!('mainImageUrl' in d) || (d.mainImageUrl is string && d.mainImageUrl.size() <= 250000))
+        && (!('galleryUrls' in d) || (d.galleryUrls is list && d.galleryUrls.size() <= 10 && (d.galleryUrls.size() == 0 || d.galleryUrls[0] is string)))
+        && (!('attachments' in d) || (d.attachments is list && d.attachments.size() <= 15 && (d.attachments.size() == 0 || d.attachments[0] is map)))
+        && (!('variants' in d) || (d.variants is list && d.variants.size() <= 30 && (d.variants.size() == 0 || d.variants[0] is map)));
+    }
+
+    function isValidProduct(d) {
+      return isValidProductCore(d) && isValidProductIdsAndText(d) && isValidProductSpecsAndPricing(d);
     }
 
     function isValidSupplier(data) {
@@ -428,7 +439,7 @@ service cloud.firestore {
         && data.keys().hasOnly([
           'ownerId', 'name', 'slug', 'description', 'catalogType', 'template', 'published',
           'coverTitle', 'coverSubtitle', 'coverImageUrl', 'companyPresentation', 'contactInfo',
-          'commercialTerms', 'branding', 'visibleFields', 'sections', 'tariffId', 'createdAt', 'updatedAt'
+          'commercialTerms', 'branding', 'visibleFields', 'sections', 'tariffId', 'clientId', 'accessCode', 'createdAt', 'updatedAt'
         ])
         && data.ownerId is string && data.ownerId.size() <= 128 && data.ownerId == request.auth.uid
         && data.name is string && data.name.size() >= 1 && data.name.size() <= 180
@@ -447,6 +458,8 @@ service cloud.firestore {
         && isOptMap(data, 'visibleFields')
         && isOptMapList(data, 'sections', 20)
         && isOptString(data, 'tariffId', 128)
+        && isOptString(data, 'clientId', 128)
+        && isOptString(data, 'accessCode', 48)
         && data.createdAt is timestamp
         && data.updatedAt is timestamp;
     }
@@ -456,7 +469,8 @@ service cloud.firestore {
         && data.keys().hasOnly([
           'ownerId', 'catalogId', 'slug', 'name', 'description', 'catalogType', 'template', 'published',
           'coverTitle', 'coverSubtitle', 'coverImageUrl', 'companyPresentation', 'contactInfo',
-          'commercialTerms', 'branding', 'visibleFields', 'sections', 'items', 'createdAt', 'updatedAt'
+          'commercialTerms', 'branding', 'visibleFields', 'sections', 'items',
+          'clientName', 'clientCode', 'tariffName', 'accessCode', 'createdAt', 'updatedAt'
         ])
         && data.ownerId is string && data.ownerId.size() <= 128 && data.ownerId == request.auth.uid
         && data.catalogId is string && isValidId(data.catalogId)
@@ -476,6 +490,10 @@ service cloud.firestore {
         && isOptMap(data, 'visibleFields')
         && isOptMapList(data, 'sections', 20)
         && isOptMapList(data, 'items', 100)
+        && isOptString(data, 'clientName', 180)
+        && isOptString(data, 'clientCode', 48)
+        && isOptString(data, 'tariffName', 160)
+        && isOptString(data, 'accessCode', 48)
         && data.createdAt is timestamp
         && data.updatedAt is timestamp;
     }
@@ -529,15 +547,19 @@ service cloud.firestore {
       allow delete: if isSignedIn() && isValidId(manufacturerId) && existing().ownerId == request.auth.uid;
     }
 
-    match /products/{productId} {
-      allow get: if isSignedIn() && isValidId(productId) && existing().ownerId == request.auth.uid;
-      allow list: if isSignedIn() && existing().ownerId == request.auth.uid;
-      allow create: if isSignedIn() && isValidId(productId) && isValidProduct(incoming())
-        && incoming().createdAt == request.time && incoming().updatedAt == request.time;
-      allow update: if isSignedIn() && isValidId(productId) && existing().ownerId == request.auth.uid
-        && isValidProduct(incoming()) && incoming().ownerId == existing().ownerId
-        && incoming().createdAt == existing().createdAt && incoming().updatedAt == request.time
-        && incoming().diff(existing()).affectedKeys().hasOnly([
+    function canCreateProduct(productId) {
+      let d = request.resource.data;
+      return isSignedIn() && isValidId(productId) && isValidProduct(d)
+        && d.createdAt == request.time && d.updatedAt == request.time;
+    }
+
+    function canUpdateProduct(productId) {
+      let d = request.resource.data;
+      let old = resource.data;
+      return isSignedIn() && isValidId(productId) && old.ownerId == request.auth.uid
+        && isValidProduct(d) && d.ownerId == old.ownerId
+        && d.createdAt == old.createdAt && d.updatedAt == request.time
+        && d.diff(old).affectedKeys().hasOnly([
           'name', 'shortDescription', 'longDescription', 'internalRef', 'sku', 'ean13',
           'isTestBarcode', 'sourcingType', 'brandId', 'manufacturerId', 'model', 'productType', 'status',
           'categoryId', 'subcategoryId', 'familyId', 'subfamilyId', 'lineId',
@@ -547,6 +569,13 @@ service cloud.firestore {
           'salesUnit', 'volumePrices', 'commercialStatus',
           'mainImageUrl', 'galleryUrls', 'attachments', 'variants', 'updatedByEmail', 'updatedAt'
         ]);
+    }
+
+    match /products/{productId} {
+      allow get: if isSignedIn() && isValidId(productId) && existing().ownerId == request.auth.uid;
+      allow list: if isSignedIn() && existing().ownerId == request.auth.uid;
+      allow create: if canCreateProduct(productId);
+      allow update: if canUpdateProduct(productId);
       allow delete: if isSignedIn() && isValidId(productId) && existing().ownerId == request.auth.uid;
     }
 
@@ -726,7 +755,7 @@ service cloud.firestore {
         && incoming().diff(existing()).affectedKeys().hasOnly([
           'name', 'slug', 'description', 'catalogType', 'template', 'published',
           'coverTitle', 'coverSubtitle', 'coverImageUrl', 'companyPresentation', 'contactInfo',
-          'commercialTerms', 'branding', 'visibleFields', 'sections', 'tariffId', 'updatedAt'
+          'commercialTerms', 'branding', 'visibleFields', 'sections', 'tariffId', 'clientId', 'accessCode', 'updatedAt'
         ]);
       allow delete: if isSignedIn() && isValidId(catalogId) && existing().ownerId == request.auth.uid;
     }
@@ -751,7 +780,8 @@ service cloud.firestore {
         && incoming().diff(existing()).affectedKeys().hasOnly([
           'name', 'description', 'catalogType', 'template', 'published',
           'coverTitle', 'coverSubtitle', 'coverImageUrl', 'companyPresentation', 'contactInfo',
-          'commercialTerms', 'branding', 'visibleFields', 'sections', 'items', 'updatedAt'
+          'commercialTerms', 'branding', 'visibleFields', 'sections', 'items',
+          'clientName', 'clientCode', 'tariffName', 'accessCode', 'updatedAt'
         ]);
       allow delete: if isSignedIn() && isValidId(slug) && existing().ownerId == request.auth.uid;
     }
